@@ -7,6 +7,7 @@ import { TriangleMotifBand } from "@/components/art/TriangleMotifBand";
 import { FeatureCards } from "@/components/home/FeatureCards";
 import { CraftsStrip } from "@/components/home/CraftsStrip";
 import { PriceBar } from "@/components/PriceBar";
+import { ImpactCounters } from "@/components/home/ImpactCounters";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -107,6 +108,7 @@ export function HomePage() {
 
       {/* Three Feature Cards: Heritage, Provenance, Fair price */}
       <FeatureCards />
+      <ImpactCounters />
 
       {/* Repeating Triangle Motif Band */}
       <TriangleMotifBand height={16} variant="serrated" className="opacity-80" />

@@ -5,14 +5,17 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import audit
 from ..config import get_settings
 from ..db import get_db
-from ..deps import require_admin
-from ..models import NGO, Artisan, AuditLog, Product, ScanLog, User
+from ..deps import new_id, require_admin
+from ..models import NGO, Artisan, AuditLog, ConsentVersion, Product, Report, ScanLog, User
+from ..security import hash_password
 from ..serializers import product_out
+from .passport import record_provenance_version
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -30,6 +33,60 @@ def queue(_: User = Depends(require_admin), db: Session = Depends(get_db)):
             for p in pending_products if p.price_review == "PENDING"
         ],
     }
+
+
+@router.get("/products")
+def products(_: User = Depends(require_admin), db: Session = Depends(get_db)):
+    rows = db.scalars(select(Product).order_by(Product.id.desc()).limit(500))
+    return [product_out(product, include_internal=True) for product in rows]
+
+
+@router.get("/artisans")
+def artisans_for_account_setup(_: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return [
+        {"id": a.id, "display_name": a.display_name, "ngo_id": a.ngo_id, "craft_id": a.craft_id, "consent_status": a.consent_status,
+         "has_account": db.scalar(select(User.id).where(User.artisan_id == a.id)) is not None}
+        for a in db.scalars(select(Artisan).order_by(Artisan.display_name))
+    ]
+
+
+class ArtisanAccountIn(BaseModel):
+    username: str = Field(min_length=3, max_length=60, pattern=r"^[A-Za-z0-9._-]+$")
+    password: str = Field(min_length=12, max_length=200)
+
+
+@router.post("/artisans/{artisan_id}/account", status_code=201)
+def create_artisan_account(
+    artisan_id: str,
+    body: ArtisanAccountIn,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    artisan = db.get(Artisan, artisan_id)
+    if not artisan:
+        raise HTTPException(404, "Artisan not found")
+    if artisan.status != "ACTIVE" or artisan.consent_status != "consented":
+        raise HTTPException(422, "Artisan must be active and consented before account setup")
+    if db.scalar(select(User.id).where(User.username == body.username)):
+        raise HTTPException(409, "Username is already in use")
+    if db.scalar(select(User.id).where(User.artisan_id == artisan.id)):
+        raise HTTPException(409, "Artisan already has an account")
+    user = User(
+        id=new_id("usr"),
+        username=body.username,
+        password_hash=hash_password(body.password),
+        role="artisan",
+        artisan_id=artisan.id,
+        ngo_id=None,
+    )
+    db.add(user)
+    audit.append(db, admin.username, "admin", "artisan_account_created", "artisan", artisan.id, {"username": user.username})
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Username or artisan account is already in use") from None
+    return {"id": user.id, "username": user.username, "role": user.role}
 
 
 class ApproveIn(BaseModel):
@@ -77,6 +134,7 @@ def approve(target_id: str, body: ApproveIn, admin: User = Depends(require_admin
         p.status, p.verified_by, p.verified_on = "VERIFIED", admin.username, today
         if "NGO-verified" not in p.labels:
             p.labels = [*p.labels, "NGO-verified"]
+        record_provenance_version(db, p, admin.username, "admin_product_approval", "VERIFIED")
         audit.append(db, admin.username, "admin", "product_approved", "product", p.id, detail)
         db.commit()
         return {"id": p.id, "status": p.status}
@@ -105,6 +163,35 @@ def revoke(target_id: str, body: RevokeIn, admin: User = Depends(require_admin),
         raise HTTPException(409, f"Already {new}")
     old = getattr(obj, field)
     setattr(obj, field, new)
+    if body.type == "product":
+        record_provenance_version(db, obj, admin.username, "admin_revoke", "REVOKED")
+    elif body.type == "artisan":
+        for product in db.scalars(select(Product).where(Product.artisan_id == target_id)):
+            record_provenance_version(db, product, admin.username, "artisan_revocation", "REVOKED")
+    elif body.type == "ngo":
+        for artisan in db.scalars(select(Artisan).where(Artisan.ngo_id == target_id)):
+            for product in db.scalars(select(Product).where(Product.artisan_id == artisan.id)):
+                record_provenance_version(db, product, admin.username, "ngo_revocation", "REVOKED")
+    if body.type in ("artisan", "ngo"):
+        latest = db.scalar(
+            select(ConsentVersion).where(
+                ConsentVersion.target_type == body.type,
+                ConsentVersion.target_id == target_id,
+            ).order_by(ConsentVersion.version.desc()).limit(1)
+        )
+        db.add(ConsentVersion(
+            id=new_id("cv"),
+            target_type=body.type,
+            target_id=target_id,
+            version=(latest.version + 1) if latest else 1,
+            status="withdrawn",
+            purpose=f"{body.type}_operations",
+            visibility="private",
+            effective_from=audit.now_iso(),
+            created_by=admin.username,
+            source="admin_revocation",
+            revoked_at=audit.now_iso(),
+        ))
     audit.append(db, admin.username, "admin", f"{body.type}_revoked", body.type, target_id, {"from": old, "to": new, "reason": body.reason})
     db.commit()
     return {"id": target_id, "type": body.type, "status": new}
@@ -130,3 +217,55 @@ def scan_alerts(hours: int = Query(1, ge=1, le=168), _: User = Depends(require_a
     q = (select(ScanLog.product_id, func.count().label("n")).where(ScanLog.scanned_at >= since, ScanLog.product_id.is_not(None))
          .group_by(ScanLog.product_id).having(func.count() >= threshold).order_by(func.count().desc()))
     return [{"product_id": pid, "scans": n, "window_hours": hours, "threshold": threshold} for pid, n in db.execute(q)]
+
+
+@router.get("/reports")
+def reports(_: User = Depends(require_admin), db: Session = Depends(get_db)):
+    rows = db.scalars(select(Report).order_by(Report.created_at.desc()).limit(500))
+    return [
+        {
+            "id": report.id,
+            "product_id": report.product_id,
+            "category": report.category,
+            "description": report.description,
+            "status": report.status,
+            "created_at": report.created_at,
+        }
+        for report in rows
+    ]
+
+
+class ReportDecisionIn(BaseModel):
+    status: str
+
+
+@router.patch("/reports/{report_id}")
+def decide_report(
+    report_id: str,
+    body: ReportDecisionIn,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if body.status not in ("REVIEWED", "CONFIRMED_FAKE", "DISMISSED"):
+        raise HTTPException(422, "status must be REVIEWED, CONFIRMED_FAKE or DISMISSED")
+    report = db.get(Report, report_id)
+    if not report:
+        raise HTTPException(404, "Report not found")
+    if report.status in ("CONFIRMED_FAKE", "DISMISSED"):
+        raise HTTPException(409, f"Report is already {report.status}")
+    old_status = report.status
+    report.status = body.status
+    if body.status == "CONFIRMED_FAKE" and report.product_id:
+        product = db.get(Product, report.product_id)
+        if product and product.status != "REVOKED":
+            product.status = "REVOKED"
+            audit.append(
+                db, admin.username, "admin", "product_reported_fake", "product", product.id,
+                {"report_id": report.id},
+            )
+    audit.append(
+        db, admin.username, "admin", "report_decision", "report", report.id,
+        {"from": old_status, "to": body.status, "product_id": report.product_id},
+    )
+    db.commit()
+    return {"id": report.id, "status": report.status}

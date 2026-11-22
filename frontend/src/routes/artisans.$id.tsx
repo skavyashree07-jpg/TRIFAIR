@@ -1,16 +1,20 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ArrowRight, User, MapPin, Building2, BookOpen, ShoppingBag } from "lucide-react";
+import { ArrowLeft, MapPin, Building2 } from "lucide-react";
 import { getArtisan, getCraft, getProducts, type Artisan, type Craft, type Product } from "@/api";
 import { ProductCard } from "@/components/shop/ProductCard";
 import { TriangleMotifBand } from "@/components/art/TriangleMotifBand";
+import { ServerWakeNotice } from "@/components/ui/ServerWakeNotice";
 
 export const Route = createFileRoute("/artisans/$id")({
   head: () => ({
     meta: [
       { title: "Artisan Profile | TRIFAIR" },
-      { name: "description", content: "Learn about the indigenous artisan, their village, and their craft story." },
+      {
+        name: "description",
+        content: "Learn about the indigenous artisan, their village, and their craft story.",
+      },
       { property: "og:title", content: "Artisan Profile | TRIFAIR" },
       {
         property: "og:description",
@@ -41,10 +45,7 @@ export function ArtisanDetailPage() {
         }
         setArtisan(art);
 
-        const [crf, prods] = await Promise.all([
-          getCraft(art.craft_id),
-          getProducts(),
-        ]);
+        const [crf, prods] = await Promise.all([getCraft(art.craft_id), getProducts()]);
 
         if (active) {
           setCraft(crf);
@@ -65,6 +66,7 @@ export function ArtisanDetailPage() {
   if (loading) {
     return (
       <div className="space-y-6 animate-pulse" aria-busy="true">
+        <ServerWakeNotice />
         <div className="h-6 w-36 bg-muted rounded" />
         <div className="h-64 bg-muted/60 rounded-2xl uneven-corners" />
       </div>
@@ -75,12 +77,8 @@ export function ArtisanDetailPage() {
   if (!artisan) {
     return (
       <div className="village-wall-card uneven-corners text-center p-12 space-y-4 max-w-xl mx-auto">
-        <h1 className="font-heading text-3xl text-foreground">
-          {t("artisans.notFound")}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {t("artisans.consentNotice")}
-        </p>
+        <h1 className="font-heading text-3xl text-foreground">{t("artisans.notFound")}</h1>
+        <p className="text-sm text-muted-foreground">{t("artisans.consentNotice")}</p>
         <Link
           to="/artisans"
           className="tap inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground uneven-corners-sm"
@@ -109,10 +107,11 @@ export function ArtisanDetailPage() {
         <div className="flex flex-col sm:flex-row items-start justify-between gap-4 border-b border-border/80 pb-6">
           <div className="flex items-center gap-4">
             <div
-              aria-hidden="true"
-              className="size-16 rounded-2xl bg-accent/20 text-accent-foreground flex items-center justify-center font-heading text-3xl font-bold uneven-corners-sm shrink-0"
+              role="img"
+              aria-label={t("artisans.avatarAlt", { name: artisan.display_name })}
+              className="size-16 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-heading text-3xl font-bold shrink-0"
             >
-              <User className="size-8" />
+              {artisan.display_name.trim().charAt(0).toLocaleUpperCase()}
             </div>
             <div>
               <h1 className="font-heading text-3xl sm:text-4xl text-foreground">
@@ -134,6 +133,11 @@ export function ArtisanDetailPage() {
                   </Link>
                 )}
               </div>
+              <p className="mt-2 text-sm font-medium text-foreground">
+                {artisan.years_experience != null
+                  ? t("artisans.yearsExperience", { count: artisan.years_experience })
+                  : t("artisans.experienceNotRecorded")}
+              </p>
             </div>
           </div>
 
@@ -148,14 +152,13 @@ export function ArtisanDetailPage() {
           <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             <Building2 className="size-4 text-primary" aria-hidden="true" />
             <span>
-              {t("artisans.endorsedBy")}: <strong className="text-foreground">{artisan.endorsed_by}</strong>
+              {t("artisans.endorsedBy")}:{" "}
+              <strong className="text-foreground">{artisan.endorsed_by}</strong>
             </span>
           </div>
 
           <div className="space-y-2">
-            <h2 className="font-heading text-2xl text-foreground">
-              {t("artisans.storyHeading")}
-            </h2>
+            <h2 className="font-heading text-2xl text-foreground">{t("artisans.storyHeading")}</h2>
             <blockquote className="text-base sm:text-lg text-foreground/90 italic leading-relaxed border-l-4 border-accent pl-4 py-1">
               "{artisan.story}"
             </blockquote>
@@ -167,14 +170,15 @@ export function ArtisanDetailPage() {
 
       {/* Associated Products by this Artisan */}
       <section aria-labelledby="artisan-crafts-heading" className="space-y-6">
-        <h2 id="artisan-crafts-heading" className="font-heading text-2xl sm:text-3xl text-foreground">
+        <h2
+          id="artisan-crafts-heading"
+          className="font-heading text-2xl sm:text-3xl text-foreground"
+        >
           {t("artisans.craftsHeading")}
         </h2>
 
         {artisanProducts.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No active pieces currently available from this artisan.
-          </p>
+          <p className="text-sm text-muted-foreground">{t("artisans.noPieces")}</p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {artisanProducts.map((p) => (

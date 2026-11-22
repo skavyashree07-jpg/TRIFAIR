@@ -1,9 +1,18 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { Search, QrCode, ArrowRight, ShieldCheck, Tag } from "lucide-react";
-import { verifyToken, getProducts, USE_REAL_API, type VerifyResult, type Product } from "@/api";
+import { Search, QrCode, ArrowRight, Share2 } from "lucide-react";
+import {
+  verifyToken,
+  getProduct,
+  getArtisan,
+  USE_REAL_API,
+  type VerifyResult,
+  type Product,
+  type Artisan,
+} from "@/api";
 import { VerificationStamp } from "@/components/verify/VerificationStamp";
+import { QrScanner } from "@/components/verify/QrScanner";
 import { TriangleMotifBand } from "@/components/art/TriangleMotifBand";
 
 export interface VerificationViewProps {
@@ -19,56 +28,76 @@ export function VerificationView({ initialToken }: VerificationViewProps) {
   const [result, setResult] = useState<VerifyResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [matchingProduct, setMatchingProduct] = useState<Product | null>(null);
+  const [matchingArtisan, setMatchingArtisan] = useState<Artisan | null>(null);
   const [networkError, setNetworkError] = useState(false);
+  const [detailsError, setDetailsError] = useState(false);
+  const [showWakeMessage, setShowWakeMessage] = useState(false);
+  const requestId = useRef(0);
 
-  // Sample tokens for user testing as requested:
-  // "Test tokens: use the sample products' qr_token values plus any unknown code."
-  const sampleTestTokens = USE_REAL_API
-    ? [
-        {
-          code: "Yl9nzfSzRnQI9WNPjuGgiQ.tKG9d1DVmMwjSuToLeKlMb",
-          label: t("verify.samplePillVerified"),
-          state: "VERIFIED",
-        },
-        { code: "TF-UNKNOWN-999", label: t("verify.samplePillUnknown"), state: "NOT_FOUND" },
-      ]
-    : [
-        { code: "TF-SAMPLE-101", label: t("verify.samplePillVerified"), state: "VERIFIED" },
-        { code: "TF-SAMPLE-104", label: t("verify.samplePillPending"), state: "PENDING" },
-        { code: "TF-SAMPLE-111", label: t("verify.samplePillRevoked"), state: "REVOKED" },
-        { code: "TF-SAMPLE-108", label: t("verify.samplePillPendingArtisan"), state: "NOT_FOUND" },
-        { code: "TF-UNKNOWN-999", label: t("verify.samplePillUnknown"), state: "NOT_FOUND" },
-      ];
+  const sampleTestTokens = [
+    ...(USE_REAL_API
+      ? [
+          {
+            code: "Yl9nzfSzRnQI9WNPjuGgiQ.tKG9d1DVmMwjSuToLeKlMb",
+            label: t("verify.samplePillVerified"),
+          },
+        ]
+      : [
+          { code: "TF-SAMPLE-101", label: t("verify.samplePillVerified") },
+          { code: "TF-SAMPLE-104", label: t("verify.samplePillPending") },
+          { code: "TF-SAMPLE-111", label: t("verify.samplePillRevoked") },
+        ]),
+    { code: "TF-EXPIRED-001", label: t("verify.samplePillExpired") },
+    { code: "TF-UNKNOWN-999", label: t("verify.samplePillUnknown") },
+  ];
 
-  const performVerification = useCallback((code: string) => {
+  const performVerification = useCallback(async (code: string) => {
     const trimmed = code.trim();
     if (!trimmed) return;
 
+    const currentRequest = ++requestId.current;
     setLoading(true);
     setResult(null);
     setMatchingProduct(null);
+    setMatchingArtisan(null);
     setNetworkError(false);
+    setDetailsError(false);
     setActiveToken(trimmed);
 
-    verifyToken(trimmed)
-      .then(async (res) => {
-        setResult(res);
-        setLoading(false);
+    try {
+      const res = await verifyToken(trimmed);
+      if (currentRequest !== requestId.current) return;
+      setResult(res);
 
-        // Find associated product if consented
+      if (res.product_id) {
         try {
-          const prods = await getProducts();
-          const p = prods.find((x) => x.qr_token === trimmed);
-          setMatchingProduct(p ?? null);
-        } catch {
-          setMatchingProduct(null);
+          const product = await getProduct(res.product_id);
+          if (currentRequest !== requestId.current) return;
+          setMatchingProduct(product);
+          if (product) setMatchingArtisan(await getArtisan(product.artisan_id));
+        } catch (error) {
+          console.error("Failed to load verified product details:", error);
+          setDetailsError(true);
         }
-      })
-      .catch(() => {
-        setNetworkError(true);
+      }
+    } catch (error) {
+      console.error("Verification request failed:", error);
+      if (currentRequest === requestId.current) setNetworkError(true);
+    } finally {
+      if (currentRequest === requestId.current) {
         setLoading(false);
-      });
+      }
+    }
   }, []);
+
+  useEffect(() => {
+    if (!loading || !USE_REAL_API) {
+      setShowWakeMessage(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowWakeMessage(true), 1200);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
 
   useEffect(() => {
     if (initialToken) {
@@ -87,6 +116,14 @@ export function VerificationView({ initialToken }: VerificationViewProps) {
     setInputCode(code);
     navigate({ to: "/verify/$token", params: { token: code } });
   };
+
+  const handleScan = useCallback(
+    (code: string) => {
+      setInputCode(code);
+      navigate({ to: "/verify/$token", params: { token: code } });
+    },
+    [navigate],
+  );
 
   return (
     <div className="space-y-10 max-w-4xl mx-auto">
@@ -139,6 +176,8 @@ export function VerificationView({ initialToken }: VerificationViewProps) {
           </div>
         </form>
 
+        <QrScanner onDetected={handleScan} />
+
         {/* Test tokens section for evaluation and demo convenience */}
         <div className="border-t border-border/80 pt-4 space-y-2">
           <span className="text-xs font-semibold text-muted-foreground block">
@@ -171,6 +210,9 @@ export function VerificationView({ initialToken }: VerificationViewProps) {
           aria-busy="true"
         >
           <p className="text-muted-foreground">{t("verify.resultHeading")}...</p>
+          <p className="text-sm text-muted-foreground">
+            {showWakeMessage ? t("verify.wakingServer") : t("verify.loading")}
+          </p>
         </div>
       )}
 
@@ -186,17 +228,52 @@ export function VerificationView({ initialToken }: VerificationViewProps) {
       {!loading && result && activeToken && (
         <div className="space-y-6">
           <VerificationStamp result={result} token={activeToken} />
+          <button
+            type="button"
+            onClick={() => {
+              const title = matchingProduct?.title ?? activeToken;
+              const text = t("verify.shareText", { title, url: window.location.href });
+              window.open(
+                `https://wa.me/?text=${encodeURIComponent(text)}`,
+                "_blank",
+                "noopener,noreferrer",
+              );
+            }}
+            className="tap inline-flex items-center gap-2 rounded-md border border-input px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted"
+          >
+            <Share2 className="size-4" aria-hidden="true" />
+            {t("verify.shareWhatsApp")}
+          </button>
+          {detailsError && (
+            <p
+              role="alert"
+              className="rounded-lg border border-destructive/40 p-4 text-danger-text"
+            >
+              {t("verify.detailsError")}
+            </p>
+          )}
 
           {/* Link to associated product in shop if found */}
           {matchingProduct && (
             <div className="village-wall-card uneven-corners p-5 flex flex-col sm:flex-row items-center justify-between gap-4 bg-primary/5 border border-primary/20">
-              <div className="space-y-0.5 text-center sm:text-left">
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  {t("verify.viewProduct")}
+              <div className="flex items-center gap-3">
+                <span
+                  className="flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground font-heading text-lg font-bold"
+                  aria-hidden="true"
+                >
+                  {(matchingArtisan?.display_name ?? result.artisan ?? "?")
+                    .trim()
+                    .charAt(0)
+                    .toLocaleUpperCase()}
                 </span>
-                <p className="font-heading text-lg text-foreground font-semibold">
-                  {matchingProduct.title}
-                </p>
+                <div>
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    {matchingArtisan?.display_name ?? result.artisan}
+                  </span>
+                  <p className="font-heading text-lg text-foreground font-semibold">
+                    {matchingProduct.title}
+                  </p>
+                </div>
               </div>
 
               <Link

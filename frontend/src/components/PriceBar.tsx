@@ -6,6 +6,8 @@ export interface PriceBarProps {
   price: PriceResult;
   title?: string;
   className?: string;
+  hours?: number;
+  rate?: number;
 }
 
 interface SegmentDef {
@@ -18,7 +20,7 @@ interface SegmentDef {
   borderClass: string;
 }
 
-export function PriceBar({ price, title, className = "" }: PriceBarProps) {
+export function PriceBar({ price, title, className = "", hours = 10, rate = 100 }: PriceBarProps) {
   const { t, i18n } = useTranslation();
   const rawId = useId();
   const uid = rawId.replace(/[^a-zA-Z0-9_-]/g, "");
@@ -249,7 +251,7 @@ export function PriceBar({ price, title, className = "" }: PriceBarProps) {
           <div>
             <p className="font-semibold text-foreground leading-snug">{wageSentence}</p>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {t("price.labourNote", { hours: 10, rate: formatPrice(100, i18n.language) })}
+              {t("price.labourNote", { hours, rate: formatPrice(rate, i18n.language) })}
             </p>
           </div>
         </div>

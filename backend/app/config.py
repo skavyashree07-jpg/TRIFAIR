@@ -36,6 +36,11 @@ class Settings:
     cors_origins: list[str]
     port: int
     jwt_hours: int = 8
+    ai_provider: str = "fallback"
+    ai_api_url: str | None = None
+    ai_api_key: str | None = None
+    ai_model: str = "trifair-fallback"
+    vision_provider: str = "fallback"
 
 
 @lru_cache
@@ -58,4 +63,9 @@ def get_settings() -> Settings:
             if o.strip()
         ],
         port=int(os.environ.get("TRIFAIR_PORT", "8001")),
+        ai_provider=os.environ.get("TRIFAIR_AI_PROVIDER", "fallback").lower(),
+        ai_api_url=os.environ.get("TRIFAIR_AI_API_URL") or None,
+        ai_api_key=os.environ.get("TRIFAIR_AI_API_KEY") or None,
+        ai_model=os.environ.get("TRIFAIR_AI_MODEL", "trifair-fallback"),
+        vision_provider=os.environ.get("TRIFAIR_VISION_PROVIDER", "fallback").lower(),
     )

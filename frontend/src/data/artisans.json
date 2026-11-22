@@ -6,6 +6,7 @@
     "village": "Sample Village A",
     "craft_id": "craft-warli",
     "story": "Sample story written for this demo. Not a real person.",
+    "years_experience": 12,
     "consent_status": "consented",
     "endorsed_by": "ngo-1"
   },
@@ -16,6 +17,7 @@
     "village": "Sample Village B",
     "craft_id": "craft-gond",
     "story": "Sample story written for this demo. Not a real person.",
+    "years_experience": 8,
     "consent_status": "consented",
     "endorsed_by": "ngo-2"
   },
@@ -26,6 +28,7 @@
     "village": "Sample Village C",
     "craft_id": "craft-dokra",
     "story": "Sample story written for this demo. Not a real person.",
+    "years_experience": 16,
     "consent_status": "consented",
     "endorsed_by": "ngo-1"
   },
@@ -36,6 +39,7 @@
     "village": "Sample Village D",
     "craft_id": "craft-bodo",
     "story": "Sample story written for this demo. Not a real person.",
+    "years_experience": 6,
     "consent_status": "consented",
     "endorsed_by": "ngo-2"
   },
@@ -46,6 +50,7 @@
     "village": "Sample Village E",
     "craft_id": "craft-warli",
     "story": "Sample story written for this demo. Not a real person.",
+    "years_experience": 10,
     "consent_status": "consented",
     "endorsed_by": "ngo-1"
   },
@@ -56,6 +61,7 @@
     "village": "Sample Village F",
     "craft_id": "craft-gond",
     "story": "Sample story written for this demo. Not a real person.",
+    "years_experience": 14,
     "consent_status": "consented",
     "endorsed_by": "ngo-2"
   },
@@ -66,6 +72,7 @@
     "village": "Sample Village G",
     "craft_id": "craft-dokra",
     "story": "Sample story written for this demo. Not a real person.",
+    "years_experience": 9,
     "consent_status": "consented",
     "endorsed_by": "ngo-1"
   },
@@ -76,6 +83,7 @@
     "village": "Sample Village H",
     "craft_id": "craft-bodo",
     "story": "Sample story written for this demo. Not a real person.",
+    "years_experience": 5,
     "consent_status": "pending",
     "endorsed_by": "ngo-2"
   }

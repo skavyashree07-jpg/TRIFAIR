@@ -1,16 +1,28 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ArrowRight, BookOpen, Sparkles, Layers, ShieldCheck, ShoppingBag } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Sparkles,
+  Layers,
+  ShieldCheck,
+  ShoppingBag,
+} from "lucide-react";
 import { getCraft, type Craft } from "@/api";
 import { GiChip } from "@/components/culture/GiChip";
 import { TriangleMotifBand } from "@/components/art/TriangleMotifBand";
+import { ServerWakeNotice } from "@/components/ui/ServerWakeNotice";
 
 export const Route = createFileRoute("/culture/$id")({
   head: () => ({
     meta: [
       { title: "Craft Tradition Details | TRIFAIR" },
-      { name: "description", content: "Explore the deep cultural heritage, making steps, and sacred symbolism." },
+      {
+        name: "description",
+        content: "Explore the deep cultural heritage, making steps, and sacred symbolism.",
+      },
       { property: "og:title", content: "Craft Tradition Details | TRIFAIR" },
       {
         property: "og:description",
@@ -49,6 +61,7 @@ export function CraftDetailPage() {
   if (loading) {
     return (
       <div className="space-y-6 animate-pulse" aria-busy="true">
+        <ServerWakeNotice />
         <div className="h-6 w-36 bg-muted rounded" />
         <div className="h-64 bg-muted/60 rounded-2xl uneven-corners" />
       </div>
@@ -58,9 +71,7 @@ export function CraftDetailPage() {
   if (!craft) {
     return (
       <div className="village-wall-card uneven-corners text-center p-12 space-y-4 max-w-xl mx-auto">
-        <h1 className="font-heading text-3xl text-foreground">
-          {t("culture.notFound")}
-        </h1>
+        <h1 className="font-heading text-3xl text-foreground">{t("culture.notFound")}</h1>
         <Link
           to="/culture"
           className="tap inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground uneven-corners-sm"
@@ -88,12 +99,12 @@ export function CraftDetailPage() {
       <section className="village-wall-card uneven-corners-lg p-6 sm:p-10 space-y-6">
         <div className="flex flex-col sm:flex-row items-start justify-between gap-4 border-b border-border/80 pb-6">
           <div>
-            <h1 className="font-heading text-4xl sm:text-5xl text-foreground">
-              {craft.name}
-            </h1>
+            <h1 className="font-heading text-4xl sm:text-5xl text-foreground">{craft.name}</h1>
             <p className="text-base text-muted-foreground font-medium mt-1">
-              <span className="font-semibold text-foreground">{t("culture.tribe")}:</span> {craft.tribe} &bull;{" "}
-              <span className="font-semibold text-foreground">{t("culture.region")}:</span> {craft.region}
+              <span className="font-semibold text-foreground">{t("culture.tribe")}:</span>{" "}
+              {craft.tribe} &bull;{" "}
+              <span className="font-semibold text-foreground">{t("culture.region")}:</span>{" "}
+              {craft.region}
             </p>
           </div>
 
@@ -107,9 +118,7 @@ export function CraftDetailPage() {
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <BookOpen className="size-5 text-primary" aria-hidden="true" />
-            <h2 className="font-heading text-2xl text-foreground">
-              {t("culture.historyHeading")}
-            </h2>
+            <h2 className="font-heading text-2xl text-foreground">{t("culture.historyHeading")}</h2>
           </div>
           <p className="text-base sm:text-lg text-muted-foreground leading-relaxed max-w-3xl">
             {craft.history}
@@ -122,7 +131,10 @@ export function CraftDetailPage() {
       {/* Two-column layout for Steps and Symbols */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
         {/* Making Steps */}
-        <section aria-labelledby="steps-heading" className="village-wall-card uneven-corners p-6 sm:p-8 space-y-6">
+        <section
+          aria-labelledby="steps-heading"
+          className="village-wall-card uneven-corners p-6 sm:p-8 space-y-6"
+        >
           <div className="flex items-center gap-2 border-b border-border/80 pb-3">
             <Layers className="size-5 text-primary" aria-hidden="true" />
             <h2 id="steps-heading" className="font-heading text-2xl text-foreground">
@@ -148,7 +160,10 @@ export function CraftDetailPage() {
         </section>
 
         {/* Sacred Symbols and Cultural Meanings */}
-        <section aria-labelledby="symbols-heading" className="village-wall-card uneven-corners p-6 sm:p-8 space-y-6">
+        <section
+          aria-labelledby="symbols-heading"
+          className="village-wall-card uneven-corners p-6 sm:p-8 space-y-6"
+        >
           <div className="flex items-center gap-2 border-b border-border/80 pb-3">
             <Sparkles className="size-5 text-accent" aria-hidden="true" />
             <h2 id="symbols-heading" className="font-heading text-2xl text-foreground">
@@ -156,7 +171,9 @@ export function CraftDetailPage() {
             </h2>
           </div>
 
-          <p className="text-xs leading-relaxed text-muted-foreground">{t("culture.symbolContextNote")}</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {t("culture.symbolContextNote")}
+          </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             {craft.symbols.map((sym, idx) => (
               <div
@@ -165,8 +182,14 @@ export function CraftDetailPage() {
               >
                 <div className="size-2.5 rounded-full bg-accent mt-2 shrink-0" aria-hidden="true" />
                 <div className="space-y-1">
-                  <span className="font-medium text-foreground text-sm sm:text-base leading-snug block">{sym}</span>
-                  <p className="text-xs leading-relaxed text-muted-foreground">{t(`culture.symbolMeanings.${craft.id}.${idx}`)}</p>
+                  <span className="font-medium text-foreground text-sm sm:text-base leading-snug block">
+                    {typeof sym === "string" ? sym : sym.name}
+                  </span>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {typeof sym === "string"
+                      ? t(`culture.symbolMeanings.${craft.id}.${idx}`)
+                      : (sym.meaning ?? t(`culture.symbolMeanings.${craft.id}.${idx}`))}
+                  </p>
                 </div>
               </div>
             ))}
@@ -177,9 +200,7 @@ export function CraftDetailPage() {
       {/* CTA to browse shop items */}
       <section className="village-wall-card uneven-corners p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-4 bg-primary/5 border border-primary/20">
         <div>
-          <h3 className="font-heading text-xl text-foreground">
-            {t("culture.exploreCrafts")}
-          </h3>
+          <h3 className="font-heading text-xl text-foreground">{t("culture.exploreCrafts")}</h3>
           <p className="text-xs text-muted-foreground mt-0.5">
             {craft.name} &bull; {craft.tribe}
           </p>

@@ -86,7 +86,7 @@ describe("ProductCard Component (/shop)", () => {
     const craft = crafts.find((c) => c.id === product?.craft_id);
 
     expect(product).toBeTruthy();
-    render(<ProductCard product={product!} craft={craft} />);
+    render(<ProductCard product={product!} craft={craft ?? null} />);
 
     expect(screen.getByText(product!.title)).toBeInTheDocument();
     expect(screen.getByText(craft!.name)).toBeInTheDocument();
@@ -97,13 +97,13 @@ describe("ProductCard Component (/shop)", () => {
     expect(link).toHaveAttribute("href", "/shop/p-101");
   });
 
-  it("does NOT show price on cards (price only on product page via priceCalc)", async () => {
+  it("shows product price and artisan wage share on each card", async () => {
     const product = await getProduct("p-101");
     const { container } = render(<ProductCard product={product!} />);
 
-    // Must not display INR currency or numbers like ₹1,200 or ₹
-    expect(container.textContent).not.toContain("₹");
-    expect(screen.getByText(/price breakdown visible on craft page/i)).toBeInTheDocument();
+    expect(container.textContent).toContain("₹");
+    expect(screen.getByText("Artisan wages")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Artisan wages" })).toBeInTheDocument();
   });
 });
 
@@ -153,6 +153,12 @@ describe("VerificationStamp Component (/verify)", () => {
     expect(screen.getByText(result.artisan!)).toBeInTheDocument();
     expect(screen.getByText(result.village!)).toBeInTheDocument();
     expect(screen.getByText(result.ngo!)).toBeInTheDocument();
+    expect(screen.getByText(result.product_name!)).toBeInTheDocument();
+    expect(screen.getByText("6 hours")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /view price breakdown/i })).toHaveAttribute(
+      "href",
+      "/shop/p-101",
+    );
   });
 
   it("renders PENDING stamp with one-line explanation and icon", async () => {
@@ -181,16 +187,23 @@ describe("VerificationStamp Component (/verify)", () => {
     expect(descMatches.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("renders NOT FOUND stamp for unknown or non-consented tokens", async () => {
+  it("renders a red NOT VERIFIED stamp for unknown or non-consented tokens", async () => {
     const result = await verifyToken("UNKNOWN-999");
     const { container } = render(<VerificationStamp result={result} token="UNKNOWN-999" />);
 
-    const stampMatches = screen.getAllByText("NOT FOUND");
+    const stampMatches = screen.getAllByText("NOT VERIFIED");
     expect(stampMatches.length).toBeGreaterThanOrEqual(1);
     expect(container.querySelector("svg")).toBeInTheDocument();
 
-    const descMatches = screen.getAllByText(/no consented craft record found for this token/i);
+    const descMatches = screen.getAllByText(/this code could not be verified/i);
     expect(descMatches.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("shows an expired demo code with a clear warning", async () => {
+    const result = await verifyToken("TF-EXPIRED-001");
+    render(<VerificationStamp result={result} token="TF-EXPIRED-001" />);
+    expect(screen.getByText("EXPIRED")).toBeInTheDocument();
+    expect(screen.getAllByText(/has expired/i).length).toBeGreaterThanOrEqual(1);
   });
 
   it("renders Hindi translations for verification stamp", () => {

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app import audit, consent
 from app.db import get_db
 from app.deps import get_optional_user, limiter_dependency, new_id, require_ngo, require_staff
-from app.models import Design, Licence, PayoutLedger, User
+from app.models import ConsentVersion, Design, Licence, PayoutLedger, User
 from app.ratelimit import SlidingWindowLimiter
 
 router = APIRouter(prefix="/api/vault", tags=["vault"])
@@ -84,14 +84,23 @@ def register_design(body: DesignIn, user: User = Depends(require_ngo), db: Sessi
 
 @router.get("/designs")
 def list_designs(db: Session = Depends(get_db)):
-    return [passport(d) for d in db.scalars(consent.public_designs().order_by(Design.title))]
+    return [passport(d) for d in db.scalars(consent.public_designs(db).order_by(Design.title))]
 
 
 @router.get("/designs/{design_id}")
 def get_design(design_id: str, user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
     d = db.get(Design, design_id)
+    latest_consent = consent.latest_consent(db, "design", design_id) if d else None
+    consent_current = (
+        latest_consent is None
+        or consent.consent_is_current(
+            latest_consent.status,
+            latest_consent.effective_until,
+            latest_consent.revoked_at,
+        )
+    )
     allowed = d is not None and (
-        (d.consent_status == "consented" and d.visibility != "private")
+        (d.consent_status == "consented" and d.visibility != "private" and consent_current)
         or (user is not None and (user.role == "admin" or user.ngo_id == d.ngo_id))
     )
     if not allowed:
@@ -113,7 +122,7 @@ def licence_out(l: Licence) -> dict:
 
 @router.post("/licences", status_code=201, dependencies=[Depends(limiter_dependency(get_licence_limiter, "licence"))])
 def request_licence(body: LicenceIn, db: Session = Depends(get_db)):
-    d = db.scalar(consent.public_designs().where(Design.id == body.design_id))
+    d = db.scalar(consent.public_designs(db).where(Design.id == body.design_id))
     if not d:
         raise HTTPException(404, "Design not found")
     if d.visibility == "view_only" or d.licence_policy == "NOT_AVAILABLE":
@@ -159,3 +168,73 @@ def decide_licence(licence_id: str, body: LicenceDecision, user: User = Depends(
                  {"design_id": d.id, "fee": str(l.fee) if l.fee is not None else None})
     db.commit()
     return licence_out(l)
+
+
+class ConsentAction(BaseModel):
+    status: str  # consented|pending|withdrawn
+    visibility: str = "public"
+    purpose: str = Field(default="Community design use", max_length=120)
+    effective_until: str | None = Field(default=None, max_length=32)
+
+
+def _consent_out(v: ConsentVersion) -> dict:
+    return {
+        "id": v.id,
+        "target_type": v.target_type,
+        "target_id": v.target_id,
+        "version": v.version,
+        "status": v.status,
+        "purpose": v.purpose,
+        "visibility": v.visibility,
+        "effective_from": v.effective_from,
+        "effective_until": v.effective_until,
+        "created_by": v.created_by,
+        "source": v.source,
+        "revoked_at": v.revoked_at,
+    }
+
+
+@router.get("/designs/{design_id}/consent-history")
+def design_consent_history(design_id: str, user: User = Depends(require_staff), db: Session = Depends(get_db)):
+    d = db.get(Design, design_id)
+    if not d or (user.role == "ngo" and d.ngo_id != user.ngo_id):
+        raise HTTPException(404, "Design not found")
+    rows = db.scalars(
+        select(ConsentVersion)
+        .where(ConsentVersion.target_type == "design", ConsentVersion.target_id == design_id)
+        .order_by(ConsentVersion.version.desc())
+    )
+    return [_consent_out(v) for v in rows]
+
+
+@router.post("/designs/{design_id}/consent")
+def update_design_consent(design_id: str, body: ConsentAction, user: User = Depends(require_staff), db: Session = Depends(get_db)):
+    d = db.get(Design, design_id)
+    if not d or (user.role == "ngo" and d.ngo_id != user.ngo_id):
+        raise HTTPException(404, "Design not found")
+    if body.status not in ("consented", "pending", "withdrawn"):
+        raise HTTPException(422, "status must be consented, pending or withdrawn")
+    if body.visibility not in ("public", "view_only", "private"):
+        raise HTTPException(422, "visibility must be public, view_only or private")
+    latest = db.scalar(
+        select(ConsentVersion)
+        .where(ConsentVersion.target_type == "design", ConsentVersion.target_id == design_id)
+        .order_by(ConsentVersion.version.desc())
+        .limit(1)
+    )
+    version = (latest.version + 1) if latest else 1
+    now = audit.now_iso()
+    record = ConsentVersion(
+        id=new_id("cv"), target_type="design", target_id=design_id, version=version,
+        status=body.status, purpose=body.purpose, visibility=body.visibility,
+        effective_from=now, effective_until=body.effective_until,
+        created_by=user.username, source="ngo_consent_workflow",
+        revoked_at=now if body.status == "withdrawn" else None,
+    )
+    d.consent_status = body.status
+    d.visibility = body.visibility
+    db.add(record)
+    audit.append(db, user.username, user.role, "design_consent_updated", "design", design_id,
+                 {"status": body.status, "visibility": body.visibility, "version": version})
+    db.commit()
+    return _consent_out(record)

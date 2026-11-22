@@ -7,7 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from .db import get_db
-from .models import NGO, User
+from .models import Artisan, NGO, User
 from .ratelimit import SlidingWindowLimiter
 from .security import decode_access_token
 
@@ -62,7 +62,18 @@ def require_ngo(user: User = Depends(get_current_user), db: Session = Depends(ge
 
 
 def require_staff(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
-    """Admin, or an active NGO user."""
+    """Admin, active NGO user, or active consented artisan."""
     if user.role == "admin":
         return user
+    if user.role == "artisan":
+        return require_artisan(user, db)
     return require_ngo(user, db)
+
+
+def require_artisan(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
+    if user.role != "artisan" or not user.artisan_id:
+        raise HTTPException(status_code=403, detail="Artisan only")
+    artisan = db.get(Artisan, user.artisan_id)
+    if artisan is None or artisan.status != "ACTIVE" or artisan.consent_status != "consented":
+        raise HTTPException(status_code=403, detail="Artisan account is not active")
+    return user

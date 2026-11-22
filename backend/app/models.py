@@ -12,7 +12,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from sqlalchemy import (
-    DDL, JSON, BigInteger, Boolean, ForeignKey, Integer, String, Text, event,
+    DDL, JSON, BigInteger, Boolean, ForeignKey, Integer, String, Text, UniqueConstraint, event,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
@@ -71,6 +71,9 @@ class Artisan(Base):
     village: Mapped[str] = mapped_column(String(120))  # village name only, no precise location
     craft_id: Mapped[str] = mapped_column(ForeignKey("crafts.id"))
     story: Mapped[str] = mapped_column(Text, default="")
+    years_experience: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    story_consent_status: Mapped[str] = mapped_column(String(20), default="pending")
+    photo_consent_status: Mapped[str] = mapped_column(String(20), default="pending")
     consent_status: Mapped[str] = mapped_column(String(20), default="pending")
     endorsed_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="ACTIVE")  # ACTIVE|SUSPENDED
@@ -95,10 +98,11 @@ class Product(Base):
     price_review: Mapped[str] = mapped_column(String(10), default="NONE")  # NONE|PENDING|APPROVED
     price_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     qr_token: Mapped[str] = mapped_column(String(80), unique=True, index=True)
-    status: Mapped[str] = mapped_column(String(10), default="PENDING")  # PENDING|VERIFIED|REVOKED
+    status: Mapped[str] = mapped_column(String(10), default="PENDING")  # PENDING|VERIFIED|REVOKED|EXPIRED
     labels: Mapped[list] = mapped_column(JSON, default=list)
     verified_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
     verified_on: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    made_on: Mapped[str | None] = mapped_column(String(10), nullable=True)
     sample: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
@@ -166,8 +170,9 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     username: Mapped[str] = mapped_column(String(60), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(300))
-    role: Mapped[str] = mapped_column(String(10))  # admin|ngo
+    role: Mapped[str] = mapped_column(String(10))  # admin|ngo|artisan
     ngo_id: Mapped[str | None] = mapped_column(ForeignKey("ngos.id"), nullable=True)
+    artisan_id: Mapped[str | None] = mapped_column(ForeignKey("artisans.id"), nullable=True, unique=True)
 
 
 class AuditLog(Base):
@@ -196,12 +201,84 @@ class ScanLog(Base):
     scanned_at: Mapped[str] = mapped_column(String(32), index=True)
 
 
+class Report(Base):
+    __tablename__ = "reports"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    product_id: Mapped[str | None] = mapped_column(ForeignKey("products.id"), nullable=True, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), index=True)
+    category: Mapped[str] = mapped_column(String(24))
+    description: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="NEW")  # NEW|REVIEWED|CONFIRMED_FAKE|DISMISSED
+    created_at: Mapped[str] = mapped_column(String(32))
+
+
 class PaymentEvent(Base):
     __tablename__ = "payment_events"
     idempotency_key: Mapped[str] = mapped_column(String(80), primary_key=True)
     order_id: Mapped[str] = mapped_column(String(40))
     status: Mapped[str] = mapped_column(String(10))
     processed_at: Mapped[str] = mapped_column(String(32))
+
+
+class AIInteraction(Base):
+    """Audit metadata for AI assistance. Raw prompts and private prompt data are not stored."""
+    __tablename__ = "ai_interactions"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    role: Mapped[str] = mapped_column(String(20), index=True)
+    audience: Mapped[str] = mapped_column(String(20), index=True)  # artisan|ngo|staff|public
+    feature: Mapped[str] = mapped_column(String(40), index=True)
+    input_summary: Mapped[str] = mapped_column(String(500))
+    output_json: Mapped[dict] = mapped_column(JSON)
+    provider: Mapped[str] = mapped_column(String(40))
+    fallback_used: Mapped[bool] = mapped_column(Boolean, default=False)
+    human_approved: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[str] = mapped_column(String(32), index=True)
+
+
+class ProductProvenanceVersion(Base):
+    __tablename__ = "product_provenance_versions"
+    __table_args__ = (UniqueConstraint("product_id", "version", name="uq_product_provenance_version"),)
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    source: Mapped[str] = mapped_column(String(80))
+    created_by: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[str] = mapped_column(String(32), index=True)
+    revoked_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class ConsentVersion(Base):
+    __tablename__ = "consent_versions"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    target_type: Mapped[str] = mapped_column(String(30), index=True)
+    target_id: Mapped[str] = mapped_column(String(40), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    purpose: Mapped[str] = mapped_column(String(120))
+    visibility: Mapped[str] = mapped_column(String(20), default="public")
+    effective_from: Mapped[str] = mapped_column(String(32), index=True)
+    effective_until: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(80))
+    source: Mapped[str] = mapped_column(String(80))
+    revoked_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class OfflineSyncRecord(Base):
+    __tablename__ = "offline_sync_records"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    entity_type: Mapped[str] = mapped_column(String(30), index=True)
+    entity_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    client_record_id: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    operation: Mapped[str] = mapped_column(String(20))
+    payload: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
+    conflict: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[str] = mapped_column(String(32), index=True)
+    synced_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 # ---- append-only enforcement for the audit log --------------------------------
@@ -220,3 +297,31 @@ for _op in ("UPDATE", "DELETE"):
 @event.listens_for(AuditLog, "before_delete")
 def _audit_immutable(mapper, connection, target):
     raise RuntimeError("audit_log is append-only")
+
+
+@event.listens_for(ProductProvenanceVersion, "before_update")
+@event.listens_for(ProductProvenanceVersion, "before_delete")
+def _provenance_immutable(mapper, connection, target):
+    raise RuntimeError("product provenance history is append-only")
+
+
+@event.listens_for(ConsentVersion, "before_update")
+@event.listens_for(ConsentVersion, "before_delete")
+def _consent_history_immutable(mapper, connection, target):
+    raise RuntimeError("consent history is append-only")
+
+
+for _model, _table_name in (
+    (ProductProvenanceVersion, "product_provenance_versions"),
+    (ConsentVersion, "consent_versions"),
+):
+    for _op in ("UPDATE", "DELETE"):
+        event.listen(
+            _model.__table__,
+            "after_create",
+            DDL(
+                f"CREATE TRIGGER IF NOT EXISTS {_table_name}_no_{_op.lower()} "
+                f"BEFORE {_op} ON {_table_name} "
+                f"BEGIN SELECT RAISE(ABORT, '{_table_name} is append-only'); END;"
+            ).execute_if(dialect="sqlite"),
+        )

@@ -1,16 +1,8 @@
 import { useTranslation } from "react-i18next";
-import {
-  ShieldCheck,
-  Clock,
-  AlertTriangle,
-  HelpCircle,
-  CheckCircle2,
-  MapPin,
-  Building2,
-  Calendar,
-  Tag,
-} from "lucide-react";
+import { ShieldCheck, Clock, AlertTriangle, MapPin, Building2, Calendar, Tag } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import type { VerifyResult, VerifyState } from "@/types";
+import { CraftArtwork } from "@/components/art/CraftArtwork";
 
 export interface VerificationStampProps {
   result: VerifyResult;
@@ -19,8 +11,21 @@ export interface VerificationStampProps {
 }
 
 export function VerificationStamp({ result, token, className = "" }: VerificationStampProps) {
-  const { t } = useTranslation();
-  const { state, artisan, village, ngo, verified_on, labels } = result;
+  const { t, i18n } = useTranslation();
+  const {
+    state,
+    artisan,
+    village,
+    ngo,
+    verified_on,
+    labels,
+    product_id,
+    product_name,
+    product_images,
+    product_craft_id,
+    made_on,
+    hours_worked,
+  } = result;
 
   const stampConfigs: Record<
     VerifyState,
@@ -57,20 +62,38 @@ export function VerificationStamp({ result, token, className = "" }: Verificatio
       titleKey: "status.stampREVOKED",
       descKey: "status.descREVOKED",
     },
+    REPORTED: {
+      icon: AlertTriangle,
+      stampBorder: "border-4 border-destructive/90 border-dashed",
+      stampBg: "bg-destructive/10",
+      stampText: "text-danger-text",
+      titleKey: "status.stampREPORTED",
+      descKey: "status.descREPORTED",
+    },
     NOT_FOUND: {
-      icon: HelpCircle,
-      stampBorder: "border-4 border-border border-dotted",
-      stampBg: "bg-muted/80",
-      stampText: "text-muted-foreground",
-      titleKey: "status.stampNOT_FOUND",
+      icon: AlertTriangle,
+      stampBorder: "border-4 border-destructive/90 border-solid",
+      stampBg: "bg-destructive/10",
+      stampText: "text-danger-text",
+      titleKey: "status.stampNOT_VERIFIED",
       descKey: "status.descNOT_FOUND",
+    },
+    EXPIRED: {
+      icon: AlertTriangle,
+      stampBorder: "border-4 border-destructive/90 border-solid",
+      stampBg: "bg-destructive/10",
+      stampText: "text-danger-text",
+      titleKey: "status.stampEXPIRED",
+      descKey: "status.descEXPIRED",
     },
   };
 
   const config = stampConfigs[state] ?? stampConfigs.NOT_FOUND;
   const Icon = config.icon;
   const stampTitle = t(config.titleKey);
-  const oneLineExplanation = t(config.descKey);
+  const oneLineExplanation = result.reported_fake
+    ? t("status.descCONFIRMED_FAKE")
+    : t(config.descKey);
 
   return (
     <div
@@ -114,11 +137,21 @@ export function VerificationStamp({ result, token, className = "" }: Verificatio
       </div>
 
       {/* Provenance Record Details (shown when verified/artisan data exists) */}
-      {(artisan || village || ngo || verified_on || (labels && labels.length > 0)) && (
+      {(artisan ||
+        village ||
+        ngo ||
+        verified_on ||
+        product_id ||
+        (labels && labels.length > 0)) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
           {artisan && (
             <div className="flex items-start gap-3 p-3.5 rounded-lg border border-border/80 bg-background/50">
-              <CheckCircle2 className="size-5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground font-heading text-lg font-bold"
+              >
+                {artisan.trim().charAt(0).toLocaleUpperCase()}
+              </span>
               <div>
                 <span className="text-xs text-muted-foreground block font-medium">
                   {t("verify.artisanLabel")}
@@ -168,6 +201,72 @@ export function VerificationStamp({ result, token, className = "" }: Verificatio
                 </span>
               </div>
             </div>
+          )}
+
+          {product_id && (
+            <section className="sm:col-span-2 overflow-hidden rounded-lg border border-border/80 bg-background/50">
+              <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_1.2fr]">
+                <div className="aspect-[4/3] min-h-40 bg-muted/50 sm:aspect-auto">
+                  {product_images?.[0] ? (
+                    <img
+                      src={product_images[0]}
+                      alt={product_name ?? t("verify.productImageAlt")}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <CraftArtwork
+                      craftId={product_craft_id ?? ""}
+                      title={product_name ?? t("verify.productImageAlt")}
+                    />
+                  )}
+                </div>
+                <div className="flex flex-col justify-between gap-5 p-4 sm:p-5">
+                  <div className="space-y-4">
+                    <div>
+                      <span className="text-xs text-muted-foreground block font-medium">
+                        {t("verify.productLabel")}
+                      </span>
+                      <span className="font-heading text-xl font-semibold text-foreground">
+                        {product_name ?? t("verify.productUnavailable")}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <span className="text-xs text-muted-foreground block font-medium">
+                          {t("verify.madeOnLabel")}
+                        </span>
+                        <span className="font-semibold text-sm text-foreground">
+                          {made_on
+                            ? new Intl.DateTimeFormat(i18n.language === "hi" ? "hi-IN" : "en-IN", {
+                                dateStyle: "medium",
+                                timeZone: "UTC",
+                              }).format(new Date(`${made_on}T00:00:00Z`))
+                            : t("verify.dateUnavailable")}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-xs text-muted-foreground block font-medium">
+                          {t("verify.hoursWorkedLabel")}
+                        </span>
+                        <span className="font-semibold text-sm text-foreground">
+                          {hours_worked != null
+                            ? t("verify.hoursWorkedValue", { count: hours_worked })
+                            : t("verify.hoursUnavailable")}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <Link
+                    to="/shop/$id"
+                    params={{ id: product_id }}
+                    hash="product-price-breakdown-heading"
+                    className="tap inline-flex w-fit items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+                  >
+                    {t("verify.priceBreakdownLink")}
+                  </Link>
+                </div>
+              </div>
+            </section>
           )}
 
           {labels && labels.length > 0 && (

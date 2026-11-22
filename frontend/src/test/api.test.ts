@@ -53,6 +53,7 @@ describe("api", () => {
 
     expect((await verifyToken("TF-SAMPLE-104")).state).toBe("PENDING");
     expect((await verifyToken("TF-SAMPLE-111")).state).toBe("REVOKED");
+    expect((await verifyToken("TF-EXPIRED-001")).state).toBe("EXPIRED");
     expect((await verifyToken("TF-SAMPLE-108")).state).toBe("NOT_FOUND"); // pending-consent artisan
     expect((await verifyToken("nope")).state).toBe("NOT_FOUND");
   });

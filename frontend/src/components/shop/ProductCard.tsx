@@ -1,68 +1,53 @@
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, Tag } from "lucide-react";
+import { ArrowRight, Heart, Tag } from "lucide-react";
+import { formatPrice, priceOf } from "@/api";
 import type { Craft, Product } from "@/types";
+import { CraftArtwork } from "@/components/art/CraftArtwork";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { toggleSavedProduct, useWishlistIds } from "@/lib/saved-products";
 
 export interface ProductCardProps {
   product: Product;
-  craft?: Craft | null;
+  craft?: Craft | null | undefined;
 }
 
 export function ProductCard({ product, craft }: ProductCardProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const savedIds = useWishlistIds();
+  const isSaved = savedIds.includes(product.id);
+  const price = priceOf(product);
+  const wageShare = price.total > 0 ? Math.round((price.components.labour / price.total) * 100) : 0;
 
   return (
-    <article className="village-wall-card uneven-corners flex flex-col justify-between overflow-hidden p-5 transition-all hover:-translate-y-0.5 hover:shadow-md">
+    <article className="village-wall-card uneven-corners flex flex-col justify-between overflow-hidden transition-all hover:-translate-y-0.5 hover:shadow-md">
       <div className="space-y-4">
-        {/* Illustrative Tribal Art Header (labeled strictly as illustrative) */}
-        <div className="relative aspect-16/10 w-full overflow-hidden rounded-lg border border-border/80 bg-muted/40 flex items-center justify-center p-4">
-          <svg
-            viewBox="0 0 200 120"
-            className="w-full h-full text-foreground/40 select-none"
-            role="img"
-            aria-label={t("art.label")}
-          >
-            {/* Background geometric grid */}
-            <rect width="200" height="120" fill="transparent" />
-            <circle
-              cx="100"
-              cy="60"
-              r="38"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1"
-              strokeDasharray="3 3"
+        <div className="relative aspect-16/10 w-full overflow-hidden border-b border-border/80 bg-muted/40">
+          {product.images?.[0] ? (
+            <img
+              src={product.images[0]}
+              alt={product.title}
+              className="h-full w-full object-cover"
+              loading="lazy"
             />
-
-            {/* Central symbolic motif */}
-            <g transform="translate(100, 60)">
-              <polygon points="0,-22 18,12 -18,12" fill="var(--color-motif-1)" opacity="0.6" />
-              <polygon points="0,22 18,-12 -18,-12" fill="var(--color-motif-2)" opacity="0.4" />
-              <circle cx="0" cy="0" r="8" fill="var(--color-motif-3)" opacity="0.8" />
-              <circle cx="0" cy="-30" r="4" fill="currentColor" opacity="0.7" />
-            </g>
-
-            {/* Serrated edge accents */}
-            <path
-              d="M 10 110 L 25 95 L 40 110 L 55 95 L 70 110"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            />
-            <path
-              d="M 130 110 L 145 95 L 160 110 L 175 95 L 190 110"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            />
-          </svg>
-          <span className="sr-only">{t("art.label")}</span>
-
-          {/* Status Badge positioned on the card */}
-          <div className="absolute top-2.5 right-2.5">
+          ) : (
+            <CraftArtwork craftId={product.craft_id} title={product.title} />
+          )}
+          <div className="absolute right-3 top-3">
             <StatusBadge status={product.status} />
           </div>
+          <button
+            type="button"
+            aria-label={t(isSaved ? "wishlist.remove" : "wishlist.save", { title: product.title })}
+            aria-pressed={isSaved}
+            onClick={() => toggleSavedProduct(product.id)}
+            className="tap absolute left-3 top-3 inline-flex size-10 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <Heart
+              aria-hidden="true"
+              className={`size-5 ${isSaved ? "fill-current text-danger-text" : ""}`}
+            />
+          </button>
         </div>
 
         {/* Product Details */}
@@ -96,9 +81,31 @@ export function ProductCard({ product, craft }: ProductCardProps) {
         </div>
       </div>
 
-      {/* Footer: Price note (no prices on cards!) and direct link */}
-      <div className="mt-5 border-t border-border/60 pt-4 space-y-3">
-        <p className="text-xs text-muted-foreground italic">{t("shop.craftNotice")}</p>
+      <div className="mt-5 border-t border-border/60 p-5 pt-4 space-y-4">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-sm text-muted-foreground">{t("shop.cardPrice")}</span>
+          <span className="font-heading text-2xl font-bold text-foreground">
+            {formatPrice(price.total, i18n.language)}
+          </span>
+        </div>
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-foreground">{t("shop.wageShare")}</span>
+            <span className="font-semibold text-primary">
+              {formatPrice(price.components.labour, i18n.language)} ({wageShare}%)
+            </span>
+          </div>
+          <div
+            role="progressbar"
+            aria-label={t("shop.wageShare")}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={wageShare}
+            className="h-2 overflow-hidden rounded-full bg-muted"
+          >
+            <div className="h-full rounded-full bg-primary" style={{ width: `${wageShare}%` }} />
+          </div>
+        </div>
 
         <Link
           to="/shop/$id"

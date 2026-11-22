@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { QrCode, ArrowRight, ShieldCheck, Check } from "lucide-react";
+import { QrCode, ArrowRight, ShieldCheck } from "lucide-react";
+import QRCode from "qrcode";
 import type { Product } from "@/types";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 
@@ -11,6 +13,24 @@ export interface QrPassportPanelProps {
 
 export function QrPassportPanel({ product, className = "" }: QrPassportPanelProps) {
   const { t } = useTranslation();
+  const [qrImage, setQrImage] = useState("");
+  const [qrError, setQrError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const verifyUrl = `${window.location.origin}/verify/${encodeURIComponent(product.qr_token)}`;
+    QRCode.toDataURL(verifyUrl, { width: 220, margin: 2, errorCorrectionLevel: "M" })
+      .then((image) => {
+        if (active) setQrImage(image);
+      })
+      .catch((error: unknown) => {
+        console.error("Could not generate product QR code:", error);
+        if (active) setQrError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [product.qr_token]);
 
   return (
     <aside
@@ -32,6 +52,23 @@ export function QrPassportPanel({ product, className = "" }: QrPassportPanelProp
       </div>
 
       {/* Passport Token Box */}
+      <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-background p-4">
+        {qrImage ? (
+          <img
+            className="size-44"
+            src={qrImage}
+            alt={t("product.qrImageAlt", { title: product.title })}
+          />
+        ) : qrError ? (
+          <p role="alert" className="text-sm text-danger-text">
+            {t("product.qrError")}
+          </p>
+        ) : (
+          <div className="size-44 animate-pulse rounded-md bg-muted" aria-busy="true" />
+        )}
+        <p className="text-xs text-muted-foreground text-center">{t("product.qrScanHint")}</p>
+      </div>
+
       <div className="rounded-xl border border-dashed border-primary/40 bg-background/80 p-4 space-y-2">
         <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
           {t("product.tokenCode")}

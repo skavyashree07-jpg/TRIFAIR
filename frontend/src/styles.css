@@ -48,6 +48,25 @@
   --color-ring: var(--ring);
 }
 
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  .gift-story-card,
+  .gift-story-card * {
+    visibility: visible !important;
+  }
+  .gift-story-card {
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    border: 0;
+    background: white;
+    color: #14101f;
+  }
+}
+
 /* ---------- Theme: Mahua dusk (default) ---------- */
 :root,
 html[data-theme="mahua"] {

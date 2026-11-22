@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "TRIFAIR - Craft provenance",
+  "short_name": "TRIFAIR",
+  "description": "Explore craft traditions, transparent prices, and verified provenance.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fbf6ea",
+  "theme_color": "#231a47",
+  "icons": [
+    {
+      "src": "/trifair-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

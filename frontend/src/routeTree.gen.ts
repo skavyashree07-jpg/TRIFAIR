@@ -11,6 +11,8 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
+import { Route as AdminRouteImport } from './routes/admin'
+import { Route as CartRouteImport } from './routes/cart'
 import { Route as ConsentRouteImport } from './routes/consent'
 import { Route as FairPriceRouteImport } from './routes/fair-price'
 import { Route as HelpRouteImport } from './routes/help'
@@ -20,6 +22,7 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ReportRouteImport } from './routes/report'
 import { Route as SourcesRouteImport } from './routes/sources'
 import { Route as StoriesRouteImport } from './routes/stories'
+import { Route as WishlistRouteImport } from './routes/wishlist'
 import { Route as ArtisansIndexRouteImport } from './routes/artisans.index'
 import { Route as ArtisansIdRouteImport } from './routes/artisans.$id'
 import { Route as CultureIndexRouteImport } from './routes/culture.index'
@@ -37,6 +40,16 @@ const IndexRoute = IndexRouteImport.update({
 const AboutRoute = AboutRouteImport.update({
   id: '/about',
   path: '/about',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CartRoute = CartRouteImport.update({
+  id: '/cart',
+  path: '/cart',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConsentRoute = ConsentRouteImport.update({
@@ -84,6 +97,11 @@ const StoriesRoute = StoriesRouteImport.update({
   path: '/stories',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WishlistRoute = WishlistRouteImport.update({
+  id: '/wishlist',
+  path: '/wishlist',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ArtisansIndexRoute = ArtisansIndexRouteImport.update({
   id: '/artisans/',
   path: '/artisans/',
@@ -128,6 +146,8 @@ const VerifyTokenRoute = VerifyTokenRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/admin': typeof AdminRoute
+  '/cart': typeof CartRoute
   '/consent': typeof ConsentRoute
   '/fair-price': typeof FairPriceRoute
   '/help': typeof HelpRoute
@@ -137,6 +157,7 @@ export interface FileRoutesByFullPath {
   '/report': typeof ReportRoute
   '/sources': typeof SourcesRoute
   '/stories': typeof StoriesRoute
+  '/wishlist': typeof WishlistRoute
   '/artisans/$id': typeof ArtisansIdRoute
   '/culture/$id': typeof CultureIdRoute
   '/shop/$id': typeof ShopIdRoute
@@ -149,6 +170,8 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/admin': typeof AdminRoute
+  '/cart': typeof CartRoute
   '/consent': typeof ConsentRoute
   '/fair-price': typeof FairPriceRoute
   '/help': typeof HelpRoute
@@ -158,6 +181,7 @@ export interface FileRoutesByTo {
   '/report': typeof ReportRoute
   '/sources': typeof SourcesRoute
   '/stories': typeof StoriesRoute
+  '/wishlist': typeof WishlistRoute
   '/artisans/$id': typeof ArtisansIdRoute
   '/culture/$id': typeof CultureIdRoute
   '/shop/$id': typeof ShopIdRoute
@@ -171,6 +195,8 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/admin': typeof AdminRoute
+  '/cart': typeof CartRoute
   '/consent': typeof ConsentRoute
   '/fair-price': typeof FairPriceRoute
   '/help': typeof HelpRoute
@@ -180,6 +206,7 @@ export interface FileRoutesById {
   '/report': typeof ReportRoute
   '/sources': typeof SourcesRoute
   '/stories': typeof StoriesRoute
+  '/wishlist': typeof WishlistRoute
   '/artisans/$id': typeof ArtisansIdRoute
   '/culture/$id': typeof CultureIdRoute
   '/shop/$id': typeof ShopIdRoute
@@ -194,6 +221,8 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/about'
+    | '/admin'
+    | '/cart'
     | '/consent'
     | '/fair-price'
     | '/help'
@@ -203,6 +232,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/sources'
     | '/stories'
+    | '/wishlist'
     | '/artisans/$id'
     | '/culture/$id'
     | '/shop/$id'
@@ -215,6 +245,8 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/about'
+    | '/admin'
+    | '/cart'
     | '/consent'
     | '/fair-price'
     | '/help'
@@ -224,6 +256,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/sources'
     | '/stories'
+    | '/wishlist'
     | '/artisans/$id'
     | '/culture/$id'
     | '/shop/$id'
@@ -236,6 +269,8 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/about'
+    | '/admin'
+    | '/cart'
     | '/consent'
     | '/fair-price'
     | '/help'
@@ -245,6 +280,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/sources'
     | '/stories'
+    | '/wishlist'
     | '/artisans/$id'
     | '/culture/$id'
     | '/shop/$id'
@@ -258,6 +294,8 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
+  AdminRoute: typeof AdminRoute
+  CartRoute: typeof CartRoute
   ConsentRoute: typeof ConsentRoute
   FairPriceRoute: typeof FairPriceRoute
   HelpRoute: typeof HelpRoute
@@ -267,6 +305,7 @@ export interface RootRouteChildren {
   ReportRoute: typeof ReportRoute
   SourcesRoute: typeof SourcesRoute
   StoriesRoute: typeof StoriesRoute
+  WishlistRoute: typeof WishlistRoute
   ArtisansIdRoute: typeof ArtisansIdRoute
   CultureIdRoute: typeof CultureIdRoute
   ShopIdRoute: typeof ShopIdRoute
@@ -291,6 +330,20 @@ declare module '@tanstack/react-router' {
       path: '/about'
       fullPath: '/about'
       preLoaderRoute: typeof AboutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cart': {
+      id: '/cart'
+      path: '/cart'
+      fullPath: '/cart'
+      preLoaderRoute: typeof CartRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/consent': {
@@ -356,6 +409,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StoriesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/wishlist': {
+      id: '/wishlist'
+      path: '/wishlist'
+      fullPath: '/wishlist'
+      preLoaderRoute: typeof WishlistRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/artisans/': {
       id: '/artisans/'
       path: '/artisans'
@@ -418,6 +478,8 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
+  AdminRoute: AdminRoute,
+  CartRoute: CartRoute,
   ConsentRoute: ConsentRoute,
   FairPriceRoute: FairPriceRoute,
   HelpRoute: HelpRoute,
@@ -427,6 +489,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReportRoute: ReportRoute,
   SourcesRoute: SourcesRoute,
   StoriesRoute: StoriesRoute,
+  WishlistRoute: WishlistRoute,
   ArtisansIdRoute: ArtisansIdRoute,
   CultureIdRoute: CultureIdRoute,
   ShopIdRoute: ShopIdRoute,

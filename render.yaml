@@ -33,3 +33,9 @@ services:
         value: "30"
       - key: TRIFAIR_SCAN_ALERT_THRESHOLD
         value: "20"
+      - key: TRIFAIR_AI_PROVIDER
+        value: "fallback"
+      - key: TRIFAIR_AI_MODEL
+        value: "trifair-fallback"
+      - key: TRIFAIR_VISION_PROVIDER
+        value: "fallback"

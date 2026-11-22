@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import consent
 from ..db import get_db
-from ..models import Artisan, Craft, Product
+from ..models import Artisan, Craft, NGO, PayoutLedger, Product
 from ..serializers import artisan_out, craft_out, product_out
 
 router = APIRouter(prefix="/api", tags=["public"])
@@ -57,3 +57,36 @@ def get_product(product_id: str, db: Session = Depends(get_db)):
     if not p:
         raise HTTPException(404, "Product not found")
     return product_out(p)
+
+
+@router.get("/impact")
+def public_impact(db: Session = Depends(get_db)):
+    """Public aggregate impact only; no personal, buyer, or exact-location data."""
+    supported = db.scalar(
+        select(func.count(Artisan.id))
+        .join(NGO, Artisan.ngo_id == NGO.id)
+        .where(
+            Artisan.status == "ACTIVE",
+            Artisan.consent_status == "consented",
+            NGO.status == "ACTIVE",
+            NGO.consent_status == "consented",
+        )
+    ) or 0
+    paid = db.scalar(
+        select(func.coalesce(func.sum(PayoutLedger.amount), 0))
+        .join(Artisan, PayoutLedger.artisan_id == Artisan.id)
+        .join(NGO, Artisan.ngo_id == NGO.id)
+        .where(
+            PayoutLedger.kind == "SALE",
+            PayoutLedger.status == "PAID",
+            Artisan.status == "ACTIVE",
+            Artisan.consent_status == "consented",
+            NGO.status == "ACTIVE",
+            NGO.consent_status == "consented",
+        )
+    )
+    return {
+        "artisan_earnings_paid": float(paid or 0),
+        "artisans_supported": int(supported),
+        "sample_data": True,
+    }

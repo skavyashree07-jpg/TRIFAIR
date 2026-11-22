@@ -6,6 +6,7 @@
     "title": "Sample Warli wall panel",
     "description": "Invented sample product.",
     "images": [],
+    "made_on": "2026-09-18",
     "materials": 300,
     "hours": 10,
     "rate": 80,
@@ -16,10 +17,7 @@
     "price_review": "NONE",
     "qr_token": "",
     "status": "VERIFIED",
-    "labels": [
-      "NGO-verified",
-      "process-documented"
-    ],
+    "labels": ["NGO-verified", "process-documented"],
     "verified_by": "admin",
     "verified_on": "2026-09-01",
     "sample": true
@@ -31,6 +29,7 @@
     "title": "Sample Warli coaster set",
     "description": "Invented sample product.",
     "images": [],
+    "made_on": "2026-09-22",
     "materials": 90,
     "hours": 3,
     "rate": 80,
@@ -41,9 +40,7 @@
     "price_review": "NONE",
     "qr_token": "",
     "status": "VERIFIED",
-    "labels": [
-      "NGO-verified"
-    ],
+    "labels": ["NGO-verified"],
     "verified_by": "admin",
     "verified_on": "2026-09-01",
     "sample": true
@@ -55,6 +52,7 @@
     "title": "Sample Gond tree painting",
     "description": "Invented sample product.",
     "images": [],
+    "made_on": "2026-09-26",
     "materials": 250,
     "hours": 12,
     "rate": 90,
@@ -65,10 +63,7 @@
     "price_review": "NONE",
     "qr_token": "",
     "status": "VERIFIED",
-    "labels": [
-      "NGO-verified",
-      "community-endorsed"
-    ],
+    "labels": ["NGO-verified", "community-endorsed"],
     "verified_by": "admin",
     "verified_on": "2026-09-01",
     "sample": true
@@ -80,6 +75,7 @@
     "title": "Sample Dokra brass figure",
     "description": "Invented sample product.",
     "images": [],
+    "made_on": "2026-09-30",
     "materials": 500,
     "hours": 14,
     "rate": 100,
@@ -90,9 +86,7 @@
     "price_review": "NONE",
     "qr_token": "Yl9nzfSzRnQI9WNPjuGgiQ.tKG9d1DVmMwjSuToLeKlMb",
     "status": "VERIFIED",
-    "labels": [
-      "NGO-verified"
-    ],
+    "labels": ["NGO-verified"],
     "verified_by": "admin",
     "verified_on": "2026-09-01",
     "sample": true
@@ -104,6 +98,7 @@
     "title": "Sample woven scarf",
     "description": "Invented sample product.",
     "images": [],
+    "made_on": "2026-10-02",
     "materials": 350,
     "hours": 16,
     "rate": 70,
@@ -114,9 +109,7 @@
     "price_review": "NONE",
     "qr_token": "",
     "status": "VERIFIED",
-    "labels": [
-      "NGO-verified"
-    ],
+    "labels": ["NGO-verified"],
     "verified_by": "admin",
     "verified_on": "2026-09-01",
     "sample": true
@@ -128,6 +121,7 @@
     "title": "Sample Dokra bell",
     "description": "Invented sample product.",
     "images": [],
+    "made_on": "2026-10-04",
     "materials": 200,
     "hours": 5,
     "rate": 100,
@@ -138,9 +132,7 @@
     "price_review": "NONE",
     "qr_token": "",
     "status": "REVOKED",
-    "labels": [
-      "NGO-verified"
-    ],
+    "labels": ["NGO-verified"],
     "verified_by": "admin",
     "verified_on": "2026-09-01",
     "sample": true
@@ -152,6 +144,7 @@
     "title": "Sample Gond bookmark set",
     "description": "Invented sample product.",
     "images": [],
+    "made_on": "2026-10-06",
     "materials": 60,
     "hours": 2,
     "rate": 90,
@@ -174,6 +167,7 @@
     "title": "Sample woven table runner",
     "description": "Invented sample product.",
     "images": [],
+    "made_on": "2026-10-08",
     "materials": 400,
     "hours": 20,
     "rate": 70,
@@ -196,6 +190,7 @@
     "title": "Sample Warli tote bag",
     "description": "Invented sample product.",
     "images": [],
+    "made_on": "2026-10-10",
     "materials": 120,
     "hours": 4,
     "rate": 80,
@@ -206,9 +201,7 @@
     "price_review": "NONE",
     "qr_token": "",
     "status": "REVOKED",
-    "labels": [
-      "NGO-verified"
-    ],
+    "labels": ["NGO-verified"],
     "verified_by": "admin",
     "verified_on": "2026-09-01",
     "sample": true

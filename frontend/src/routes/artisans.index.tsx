@@ -1,9 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { User, MapPin, Building2, ArrowRight, Tag } from "lucide-react";
+import { User, MapPin, Building2, ArrowRight } from "lucide-react";
 import { getArtisans, getCrafts, type Artisan, type Craft } from "@/api";
 import { TriangleMotifBand } from "@/components/art/TriangleMotifBand";
+import { ServerWakeNotice } from "@/components/ui/ServerWakeNotice";
 
 export const Route = createFileRoute("/artisans/")({
   head: () => ({
@@ -58,9 +59,7 @@ export function ArtisansIndexPage() {
         <div className="size-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center uneven-corners-sm">
           <User className="size-6" aria-hidden="true" />
         </div>
-        <h1 className="font-heading text-4xl sm:text-5xl text-foreground">
-          {t("artisans.title")}
-        </h1>
+        <h1 className="font-heading text-4xl sm:text-5xl text-foreground">{t("artisans.title")}</h1>
         <p className="text-base sm:text-lg text-muted-foreground max-w-2xl">
           {t("artisans.subtitle")}
         </p>
@@ -73,6 +72,7 @@ export function ArtisansIndexPage() {
 
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-pulse" aria-busy="true">
+          <ServerWakeNotice />
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="h-64 bg-muted/60 rounded-2xl uneven-corners" />
           ))}
@@ -96,6 +96,11 @@ export function ArtisansIndexPage() {
                       <span>&bull;</span>
                       <span>{craftMap.get(artisan.craft_id) ?? artisan.craft_id}</span>
                     </div>
+                    <p className="mt-2 text-xs font-medium text-foreground">
+                      {artisan.years_experience != null
+                        ? t("artisans.yearsExperience", { count: artisan.years_experience })
+                        : t("artisans.experienceNotRecorded")}
+                    </p>
                   </div>
 
                   {/* "Sample" label as requested */}
@@ -111,7 +116,8 @@ export function ArtisansIndexPage() {
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground pt-1">
                   <Building2 className="size-3 text-primary" aria-hidden="true" />
                   <span>
-                    {t("artisans.endorsedBy")}: <strong className="text-foreground">{artisan.endorsed_by}</strong>
+                    {t("artisans.endorsedBy")}:{" "}
+                    <strong className="text-foreground">{artisan.endorsed_by}</strong>
                   </span>
                 </div>
               </div>

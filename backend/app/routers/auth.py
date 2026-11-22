@@ -45,6 +45,6 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
     db.commit()
     return {
         "access_token": create_access_token(user.id, user.role, user.ngo_id),
-        "token_type": "bearer", "role": user.role, "ngo_id": user.ngo_id,
+        "token_type": "bearer", "role": user.role, "ngo_id": user.ngo_id, "artisan_id": user.artisan_id,
         "expires_in_hours": get_settings().jwt_hours,
     }

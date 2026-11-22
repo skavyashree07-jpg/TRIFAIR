@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -26,14 +27,18 @@ class ArtisanIn(BaseModel):
     village: str = Field(min_length=1, max_length=120)  # village name only, never precise location
     craft_id: str
     story: str = Field(default="", max_length=4000)
+    years_experience: int | None = Field(default=None, ge=0, le=100)
+    story_consent_status: str = "pending"
+    photo_consent_status: str = "pending"
     consent_status: str = "pending"
     endorsed_by: str | None = Field(default=None, max_length=160)
 
 
 @router.post("/artisans", status_code=201)
 def create_artisan(body: ArtisanIn, user: User = Depends(require_ngo), db: Session = Depends(get_db)):
-    if body.consent_status not in ("pending", "consented", "withdrawn"):
-        raise HTTPException(422, "consent_status must be pending, consented or withdrawn")
+    for field_name in ("consent_status", "story_consent_status", "photo_consent_status"):
+        if getattr(body, field_name) not in ("pending", "consented", "withdrawn"):
+            raise HTTPException(422, f"{field_name} must be pending, consented or withdrawn")
     if not db.get(Craft, body.craft_id):
         raise HTTPException(422, "Unknown craft_id")
     a = Artisan(id=new_id("art"), ngo_id=user.ngo_id, status="ACTIVE", sample=False, **body.model_dump())
@@ -54,6 +59,7 @@ class ProductIn(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     description: str = Field(default="", max_length=4000)
     images: list[str] = Field(default_factory=list, max_length=12)
+    made_on: date | None = None
     materials: float = Field(ge=0)
     hours: float = Field(ge=0)
     rate: float = Field(ge=0)
@@ -80,13 +86,23 @@ def create_product(body: ProductIn, user: User = Depends(require_ngo), db: Sessi
         id=new_id("prod"), artisan_id=artisan.id, craft_id=body.craft_id, title=body.title,
         description=body.description, images=body.images, materials=res.materials, hours=body.hours,
         rate=body.rate, ngo_cost=res.ngo, shipping=res.shipping, platform_fee=res.fee,
+        made_on=body.made_on.isoformat() if body.made_on else None,
         listed_price=check.effective_price if check.below_minimum else None,
         price_review="PENDING" if check.below_minimum else "NONE",
         qr_token=qr.generate_token(get_settings().qr_secret), status="PENDING", labels=[], sample=False,
     )
     db.add(p)
     audit.append(db, user.username, "ngo", "product_created", "product", p.id,
-                 {"below_minimum": check.below_minimum, "total": str(res.total)})
+                 {
+                     "below_minimum": check.below_minimum,
+                     "materials": str(res.materials),
+                     "hours": str(body.hours),
+                     "hourly_rate": str(body.rate),
+                     "ngo_cost": str(res.ngo),
+                     "shipping": str(res.shipping),
+                     "platform_fee": str(res.fee),
+                     "total": str(res.total),
+                 })
     db.commit()
     return product_out(p, include_internal=True)
 

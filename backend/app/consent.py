@@ -1,6 +1,8 @@
 """Central consent filter. Public queries MUST be built from these helpers."""
 from __future__ import annotations
 
+from datetime import date, datetime, timezone
+
 from sqlalchemy import select
 
 from .models import NGO, Artisan, Craft, Design, Product
@@ -45,5 +47,41 @@ def public_products():
     )
 
 
-def public_designs():
-    return select(Design).where(Design.consent_status == CONSENTED, Design.visibility != "private")
+def consent_is_current(status: str, effective_until: str | None, revoked_at: str | None) -> bool:
+    if status != CONSENTED or revoked_at:
+        return False
+    if not effective_until:
+        return True
+    try:
+        cutoff = effective_until[:10]
+        until = date.fromisoformat(cutoff)
+        return until >= date.today()
+    except (TypeError, ValueError):
+        return False
+
+
+def latest_consent(db, target_type: str, target_id: str):
+    from .models import ConsentVersion
+    return db.scalar(
+        select(ConsentVersion).where(
+            ConsentVersion.target_type == target_type,
+            ConsentVersion.target_id == target_id,
+        ).order_by(ConsentVersion.version.desc()).limit(1)
+    )
+
+
+def public_designs(db=None):
+    query = select(Design).where(Design.consent_status == CONSENTED, Design.visibility != "private")
+    if db is None:
+        return query
+    rows = list(db.scalars(query))
+    public_ids = []
+    for design in rows:
+        consent = latest_consent(db, "design", design.id)
+        if consent is None:
+            public_ids.append(design.id)
+        elif consent_is_current(consent.status, consent.effective_until, consent.revoked_at):
+            public_ids.append(design.id)
+    if not public_ids:
+        return select(Design).where(Design.id == "")
+    return select(Design).where(Design.id.in_(public_ids))

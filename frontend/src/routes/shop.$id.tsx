@@ -1,20 +1,25 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, User, Sparkles, BookOpen, Layers, CheckCircle } from "lucide-react";
+import { ArrowLeft, User, Sparkles, BookOpen, ShoppingCart, Gift, Share2 } from "lucide-react";
 import {
   getProduct,
   getArtisan,
   getCraft,
-  priceOf,
+  priceCalc,
   type Product,
   type Artisan,
   type Craft,
 } from "@/api";
 import { PriceBar } from "@/components/PriceBar";
+import { CraftArtwork } from "@/components/art/CraftArtwork";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { QrPassportPanel } from "@/components/shop/QrPassportPanel";
 import { TriangleMotifBand } from "@/components/art/TriangleMotifBand";
+import { useCart } from "@/lib/cart-store";
+import { ServerWakeNotice } from "@/components/ui/ServerWakeNotice";
+import { recordProductView } from "@/lib/saved-products";
+import { RecentlyViewed } from "@/components/shop/ProductShelf";
 
 export const Route = createFileRoute("/shop/$id")({
   head: () => ({
@@ -37,11 +42,15 @@ export const Route = createFileRoute("/shop/$id")({
 export function ProductPage() {
   const { id } = Route.useParams();
   const { t } = useTranslation();
+  const { add } = useCart();
 
   const [product, setProduct] = useState<Product | null>(null);
   const [artisan, setArtisan] = useState<Artisan | null>(null);
   const [craft, setCraft] = useState<Craft | null>(null);
   const [loading, setLoading] = useState(true);
+  const [hours, setHours] = useState(1);
+  const [rate, setRate] = useState(100);
+  const [addedToCart, setAddedToCart] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -53,6 +62,9 @@ export function ProductPage() {
           return;
         }
         setProduct(prod);
+        recordProductView(prod.id);
+        setHours(prod.hours);
+        setRate(prod.rate);
 
         const [art, crf] = await Promise.all([
           getArtisan(prod.artisan_id),
@@ -78,6 +90,7 @@ export function ProductPage() {
   if (loading) {
     return (
       <div className="space-y-6 animate-pulse" aria-busy="true">
+        <ServerWakeNotice />
         <div className="h-6 w-32 bg-muted rounded" />
         <div className="h-64 bg-muted/50 rounded-2xl uneven-corners" />
         <div className="h-48 bg-muted/40 rounded-2xl uneven-corners" />
@@ -101,8 +114,14 @@ export function ProductPage() {
     );
   }
 
-  // Calculate price strictly through priceCalc via priceOf(product)
-  const priceResult = priceOf(product);
+  const priceResult = priceCalc({
+    materials: product.materials,
+    hours,
+    rate,
+    ngo: product.ngo_cost,
+    shipping: product.shipping,
+    fee: product.platform_fee,
+  });
 
   return (
     <div className="space-y-10">
@@ -121,6 +140,17 @@ export function ProductPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left column: Visual + Details */}
         <div className="lg:col-span-7 space-y-6">
+          <div className="aspect-[4/3] overflow-hidden rounded-xl border border-border/80 bg-muted/40">
+            {product.images?.[0] ? (
+              <img
+                src={product.images[0]}
+                alt={product.title}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <CraftArtwork craftId={product.craft_id} title={product.title} />
+            )}
+          </div>
           <div className="village-wall-card uneven-corners p-6 sm:p-8 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 pb-4">
               {craft && (
@@ -153,6 +183,63 @@ export function ProductPage() {
                 ))}
               </div>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                add(product.id);
+                setAddedToCart(true);
+              }}
+              className="tap inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+            >
+              <ShoppingCart className="size-4" aria-hidden="true" />
+              {addedToCart ? t("product.addedToCart") : t("product.addToDemoCart")}
+            </button>
+            {addedToCart && (
+              <Link
+                to="/cart"
+                className="ml-3 text-sm font-semibold text-primary underline underline-offset-4"
+              >
+                {t("product.reviewCart")}
+              </Link>
+            )}
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const text = `${product.title} on TRIFAIR: ${window.location.href}`;
+                  window.open(
+                    `https://wa.me/?text=${encodeURIComponent(text)}`,
+                    "_blank",
+                    "noopener,noreferrer",
+                  );
+                }}
+                className="tap inline-flex items-center gap-2 rounded-md border border-input px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted"
+              >
+                <Share2 className="size-4" aria-hidden="true" />
+                {t("product.shareWhatsApp")}
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="tap inline-flex items-center gap-2 rounded-md border border-input px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted"
+              >
+                <Gift className="size-4" aria-hidden="true" />
+                {t("product.printGiftCard")}
+              </button>
+            </div>
+            <aside className="gift-story-card hidden rounded-lg border border-border bg-background p-6">
+              <p className="text-sm font-semibold text-muted-foreground">
+                {t("product.giftCardLabel")}
+              </p>
+              <h2 className="mt-2 font-heading text-2xl">{product.title}</h2>
+              <p className="mt-2">
+                {artisan?.display_name} {artisan?.village ? `(${artisan.village})` : ""}
+              </p>
+              <p className="mt-4 text-sm">{artisan?.story || product.description}</p>
+              <p className="mt-4 text-xs text-muted-foreground">
+                {t("product.giftCardDisclaimer")}
+              </p>
+            </aside>
           </div>
 
           {/* Artisan & Community Story Section */}
@@ -209,11 +296,11 @@ export function ProductPage() {
                   <div className="flex flex-wrap gap-2">
                     {craft.symbols.map((sym) => (
                       <span
-                        key={sym.name}
-    title={sym.meaning}
+                        key={typeof sym === "string" ? sym : sym.name}
+                        title={typeof sym === "string" ? undefined : sym.meaning}
                         className="px-2.5 py-1 text-xs rounded bg-muted text-muted-foreground font-medium"
                       >
-                        {sym.name}
+                        {typeof sym === "string" ? sym : sym.name}
                       </span>
                     ))}
                   </div>
@@ -236,9 +323,52 @@ export function ProductPage() {
         <h2 id="product-price-breakdown-heading" className="font-heading text-3xl text-foreground">
           {t("product.priceHeading")}
         </h2>
-
-        <PriceBar price={priceResult} />
+        <div className="village-wall-card grid gap-5 p-5 sm:grid-cols-2">
+          <div className="space-y-2">
+            <label
+              htmlFor="product-hours"
+              className="flex justify-between gap-3 text-sm font-semibold text-foreground"
+            >
+              <span>{t("product.hoursSlider")}</span>
+              <span>{hours}</span>
+            </label>
+            <input
+              id="product-hours"
+              type="range"
+              min="1"
+              max="40"
+              step="1"
+              value={hours}
+              onChange={(event) => setHours(Number(event.target.value))}
+              className="w-full accent-primary"
+            />
+          </div>
+          <div className="space-y-2">
+            <label
+              htmlFor="product-rate"
+              className="flex justify-between gap-3 text-sm font-semibold text-foreground"
+            >
+              <span>{t("product.rateSlider")}</span>
+              <span>{rate}</span>
+            </label>
+            <input
+              id="product-rate"
+              type="range"
+              min="50"
+              max="300"
+              step="10"
+              value={rate}
+              onChange={(event) => setRate(Number(event.target.value))}
+              className="w-full accent-primary"
+            />
+          </div>
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            {t("product.sliderDemoNote")}
+          </p>
+        </div>
+        <PriceBar price={priceResult} hours={hours} rate={rate} />
       </section>
+      <RecentlyViewed currentProductId={product.id} />
     </div>
   );
 }

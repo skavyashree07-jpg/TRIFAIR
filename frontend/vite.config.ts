@@ -25,7 +25,7 @@ export default defineConfig({
     server: {
       proxy: {
         "/api": {
-          target: process.env.TRIFAIR_DEV_API_PROXY ?? "http://127.0.0.1:8001",
+          target: process.env["TRIFAIR_DEV_API_PROXY"] ?? "http://127.0.0.1:8001",
           changeOrigin: true,
         },
       },

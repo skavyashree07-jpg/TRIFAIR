@@ -15,6 +15,7 @@ import appCss from "../styles.css?url";
 import "../i18n";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { DisplaySettingsProvider } from "../lib/display-settings";
+import { CartProvider } from "../lib/cart";
 import { SiteLayout } from "../components/layout/SiteLayout";
 
 function NotFoundComponent() {
@@ -38,6 +39,7 @@ function NotFoundComponent() {
 
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
+  const { t } = useTranslation();
   const router = useRouter();
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
@@ -46,7 +48,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
-        <h1 className="text-xl text-foreground">This page didn't load</h1>
+        <h1 className="text-xl text-foreground">{t("pages.error.title")}</h1>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
@@ -55,13 +57,13 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
             }}
             className="tap inline-flex items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
           >
-            Try again
+            {t("pages.error.retry")}
           </button>
           <a
             href="/"
             className="tap inline-flex items-center justify-center rounded-md border border-input px-4 text-sm font-medium text-foreground"
           >
-            Go home
+            {t("pages.error.home")}
           </a>
         </div>
       </div>
@@ -91,6 +93,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "icon", href: "/trifair-icon.svg", type: "image/svg+xml" },
     ],
   }),
   shellComponent: RootShell,
@@ -100,8 +104,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 });
 
 function RootShell({ children }: { children: ReactNode }) {
+  const { i18n } = useTranslation();
   return (
-    <html lang="en" data-theme="mahua" data-text="normal" suppressHydrationWarning>
+    <html
+      lang={i18n.resolvedLanguage ?? "en"}
+      data-theme="mahua"
+      data-text="normal"
+      suppressHydrationWarning
+    >
       <head>
         <HeadContent />
       </head>
@@ -119,9 +129,11 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <DisplaySettingsProvider>
-        <SiteLayout>
-          <Outlet />
-        </SiteLayout>
+        <CartProvider>
+          <SiteLayout>
+            <Outlet />
+          </SiteLayout>
+        </CartProvider>
       </DisplaySettingsProvider>
     </QueryClientProvider>
   );

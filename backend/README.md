@@ -15,6 +15,8 @@ Put three different generated values into the three secret variables in `.env`. 
 
 Start the API at the default port 8001 with `python -m app`; set `TRIFAIR_PORT` in `.env` to change it. OpenAPI is at http://127.0.0.1:8001/docs. The equivalent fixed-port command is `python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload`. Run `pytest` for the backend suite. Demo users: `admin`, `ngo_one` (ngo_s1), and `ngo_two` (ngo_s2); the password is printed only when seeding an empty database.
 
+The staff and admin console is available at `http://localhost:8080/operations`. If the local demo admin password was lost, run `py seed.py --reset-demo-admin-password` from this directory. The command prompts for a new password without echoing it, requires at least 12 characters, updates only the `admin` account, and preserves marketplace data. Confirm `TRIFAIR_DB_URL` points to your local database before running it. Do not use this local recovery command against a production database.
+
 ## Layout
 - `app/pricing.py` fair-price function (Decimal), `app/qr.py` HMAC tokens, `app/audit_chain.py` hash chain, `app/ratelimit.py`: pure, no framework.
 - `app/consent.py` the one place that defines what is public. Every public query is built from it.

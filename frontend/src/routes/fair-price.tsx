@@ -12,12 +12,14 @@ export const Route = createFileRoute("/fair-price")({
       { title: "Fair Price Guide & Calculator | TRIFAIR" },
       {
         name: "description",
-        content: "Transparent fair-trade pricing calculator for indigenous crafts. Zero hidden middleman markups.",
+        content:
+          "Transparent fair-trade pricing calculator for indigenous crafts. Zero hidden middleman markups.",
       },
       { property: "og:title", content: "Fair Price Guide & Calculator | TRIFAIR" },
       {
         property: "og:description",
-        content: "Transparent fair-trade pricing calculator for indigenous crafts. Zero hidden middleman markups.",
+        content:
+          "Transparent fair-trade pricing calculator for indigenous crafts. Zero hidden middleman markups.",
       },
     ],
   }),
@@ -73,9 +75,7 @@ export function FairPricePage() {
 
       {/* Formula explanation */}
       <section className="village-wall-card uneven-corners p-6 sm:p-8 space-y-3 bg-card/60">
-        <h2 className="font-heading text-2xl text-foreground">
-          {t("fairPrice.formulaTitle")}
-        </h2>
+        <h2 className="font-heading text-2xl text-foreground">{t("fairPrice.formulaTitle")}</h2>
         <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
           {t("fairPrice.formulaDesc")}
         </p>
@@ -137,9 +137,7 @@ export function FairPricePage() {
                 <label htmlFor="hours-input" className="text-xs font-semibold text-foreground">
                   {t("fairPrice.hoursLabel")}
                 </label>
-                <span className="font-mono text-sm font-bold text-foreground">
-                  {hours} hrs
-                </span>
+                <span className="font-mono text-sm font-bold text-foreground">{hours} hrs</span>
               </div>
               <input
                 id="hours-input"
@@ -245,10 +243,7 @@ export function FairPricePage() {
 
         {/* Live Segmented PriceBar component output */}
         <div className="space-y-4">
-          <PriceBar
-            price={priceResult}
-            title={t("pages.home.breakdownCardTitle")}
-          />
+          <PriceBar price={priceResult} title={t("pages.home.breakdownCardTitle")} />
         </div>
       </section>
     </div>

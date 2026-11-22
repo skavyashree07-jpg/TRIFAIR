@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { Menu, Settings2, X } from "lucide-react";
+import { Download, Heart, Menu, Settings2, ShoppingCart, X } from "lucide-react";
 import { setLanguage, syncClientLanguage, type Lang } from "@/i18n";
 import { useDisplaySettings, type DisplaySettings } from "@/lib/display-settings";
+import { useCart } from "@/lib/cart-store";
 import { Logo } from "@/components/art/Logo";
 
 const NAV = [
@@ -11,11 +12,16 @@ const NAV = [
   { to: "/shop", key: "nav.shop" },
   { to: "/verify", key: "nav.verify" },
   { to: "/about", key: "nav.about" },
-  { to: "/operations", key: "Operations" },
+  { to: "/admin", key: "nav.admin" },
   { to: "/help", key: "nav.help" },
 ] as const;
 
 const btn = "tap inline-flex items-center justify-center gap-2 rounded-md px-3 text-sm font-medium";
+
+type InstallPrompt = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+};
 
 function LanguageSwitcher() {
   const { t, i18n } = useTranslation();
@@ -163,10 +169,45 @@ function DisplayMenu() {
 
 export function SiteLayout({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
+  const { itemCount } = useCart();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null);
+  const [showInstallOption, setShowInstallOption] = useState(false);
+  const [installHelp, setInstallHelp] = useState(false);
   useEffect(() => {
     syncClientLanguage();
+    if ("serviceWorker" in navigator) {
+      void navigator.serviceWorker.register("/sw.js").catch((error: unknown) => {
+        console.error("Could not register the offline app worker:", error);
+      });
+    }
+    const onInstall = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as InstallPrompt);
+      setShowInstallOption(true);
+    };
+    window.addEventListener("beforeinstallprompt", onInstall);
+    const isIosDevice = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (isIosDevice && !window.matchMedia("(display-mode: standalone)").matches) {
+      setShowInstallOption(true);
+    }
+    return () => window.removeEventListener("beforeinstallprompt", onInstall);
   }, []);
+
+  async function installApp() {
+    if (!installPrompt) {
+      setInstallHelp((visible) => !visible);
+      return;
+    }
+    try {
+      await installPrompt.prompt();
+      await installPrompt.userChoice;
+      setInstallPrompt(null);
+    } catch (error) {
+      console.error("Could not start the app installation prompt:", error);
+      setInstallHelp(true);
+    }
+  }
 
   const navLinks = (onClick?: () => void) =>
     NAV.map((n) => (
@@ -209,6 +250,32 @@ export function SiteLayout({ children }: { children: ReactNode }) {
             {navLinks()}
           </nav>
           <div className="ml-auto flex items-center gap-2">
+            {showInstallOption && (
+              <button
+                type="button"
+                onClick={() => void installApp()}
+                className={`${btn} border border-input hover:bg-muted`}
+              >
+                <Download aria-hidden className="size-4" />
+                <span>{t("pwa.install")}</span>
+              </button>
+            )}
+            <Link
+              to="/wishlist"
+              aria-label={t("wishlist.title")}
+              className={`${btn} border border-input hover:bg-muted`}
+            >
+              <Heart aria-hidden className="size-4" />
+              <span className="hidden sm:inline">{t("wishlist.title")}</span>
+            </Link>
+            <Link
+              to="/cart"
+              aria-label={t("cart.open", { count: itemCount })}
+              className="tap inline-flex items-center gap-1.5 rounded-md border border-input px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
+            >
+              <ShoppingCart aria-hidden className="size-4" />
+              <span>{itemCount}</span>
+            </Link>
             <LanguageSwitcher />
             <DisplayMenu />
             <button
@@ -236,6 +303,11 @@ export function SiteLayout({ children }: { children: ReactNode }) {
             {navLinks(() => setMenuOpen(false))}
           </nav>
         )}
+        {installHelp && (
+          <p role="status" className="mx-auto max-w-6xl px-4 pb-3 text-sm text-muted-foreground">
+            {t("pwa.installHelp")}
+          </p>
+        )}
         <div className="motif-band" aria-hidden />
       </header>
       <main
@@ -249,13 +321,35 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 md:flex-row md:items-center md:justify-between">
           <p className="text-sm text-muted-foreground">{t("footer.note")}</p>
           <nav aria-label={t("footer.links")} className="flex flex-wrap gap-1">
-            {(["culture", "artisans", "fair-price", "stories", "about", "methodology", "sources", "consent", "privacy", "help", "report"] as const).map((k) => (
+            {(
+              [
+                "culture",
+                "artisans",
+                "fair-price",
+                "stories",
+                "about",
+                "methodology",
+                "sources",
+                "consent",
+                "privacy",
+                "help",
+                "report",
+              ] as const
+            ).map((k) => (
               <Link
                 key={k}
                 to={`/${k}` as never}
                 className="tap inline-flex items-center rounded-md px-3 text-sm text-foreground underline-offset-4 hover:underline"
               >
-                {k === "culture" ? t("nav.culture") : k === "artisans" ? t("nav.artisans") : k === "fair-price" ? t("nav.fairPrice") : k === "stories" ? t("nav.stories") : t(`footer.${k}`)}
+                {k === "culture"
+                  ? t("nav.culture")
+                  : k === "artisans"
+                    ? t("nav.artisans")
+                    : k === "fair-price"
+                      ? t("nav.fairPrice")
+                      : k === "stories"
+                        ? t("nav.stories")
+                        : t(`footer.${k}`)}
               </Link>
             ))}
           </nav>

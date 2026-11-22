@@ -24,8 +24,13 @@ def craft_out(c: Craft) -> dict:
 def artisan_out(a: Artisan) -> dict:
     return {
         "id": a.id, "ngo_id": a.ngo_id, "display_name": a.display_name, "village": a.village,
-        "craft_id": a.craft_id, "story": a.story, "consent_status": a.consent_status,
-        "endorsed_by": a.endorsed_by, "status": a.status, "sample": a.sample,
+        "craft_id": a.craft_id,
+        "story": a.story if a.story_consent_status == "consented" else "",
+        "story_consent_status": a.story_consent_status,
+        "photo_consent_status": a.photo_consent_status,
+        "consent_status": a.consent_status,
+        "endorsed_by": a.endorsed_by, "years_experience": a.years_experience,
+        "status": a.status, "sample": a.sample,
     }
 
 
@@ -37,7 +42,7 @@ def product_out(p: Product, include_internal: bool = False) -> dict:
         "hours": float(p.hours), "rate": float(p.rate), "ngo_cost": float(p.ngo_cost),
         "shipping": float(p.shipping), "platform_fee": float(p.platform_fee),
         "qr_token": p.qr_token, "status": p.status, "labels": p.labels,
-        "verified_by": p.verified_by, "verified_on": p.verified_on, "sample": p.sample,
+        "verified_by": p.verified_by, "verified_on": p.verified_on, "made_on": p.made_on, "sample": p.sample,
         "price": {**res.as_json(), "charged_total": float(effective)},
     }
     if include_internal:

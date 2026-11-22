@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { ShieldCheck, Clock, AlertTriangle, HelpCircle } from "lucide-react";
+import { ShieldCheck, Clock, AlertTriangle } from "lucide-react";
 import type { ProductStatus, VerifyState } from "@/types";
 
 export interface StatusBadgeProps {
@@ -46,11 +46,25 @@ export function StatusBadge({ status, className = "", showIcon = true }: StatusB
       textClass: "text-danger-text font-semibold",
       patternStyle: "shadow-sm",
     },
+    REPORTED: {
+      icon: AlertTriangle,
+      bgClass: "bg-destructive/10",
+      borderClass: "border-destructive/70 border-dashed",
+      textClass: "text-danger-text font-semibold",
+      patternStyle: "shadow-sm",
+    },
+    EXPIRED: {
+      icon: AlertTriangle,
+      bgClass: "bg-destructive/15",
+      borderClass: "border-destructive/80 border-solid",
+      textClass: "text-danger-text font-semibold",
+      patternStyle: "shadow-sm",
+    },
     NOT_FOUND: {
-      icon: HelpCircle,
-      bgClass: "bg-muted",
-      borderClass: "border-border border-dotted",
-      textClass: "text-muted-foreground font-semibold",
+      icon: AlertTriangle,
+      bgClass: "bg-destructive/15",
+      borderClass: "border-destructive/80 border-solid",
+      textClass: "text-danger-text font-semibold",
       patternStyle: "shadow-sm",
     },
   };

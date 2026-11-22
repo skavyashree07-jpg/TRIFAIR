@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { getCrafts, type Craft } from "@/api";
+import { ServerWakeNotice } from "@/components/ui/ServerWakeNotice";
 
 export function CraftsStrip() {
   const { t } = useTranslation();
@@ -41,10 +42,13 @@ export function CraftsStrip() {
       </div>
 
       {loading ? (
-        <div className="flex flex-wrap gap-3 animate-pulse" aria-busy="true">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-14 w-44 rounded-xl bg-muted/60 uneven-corners-sm" />
-          ))}
+        <div className="space-y-3">
+          <ServerWakeNotice />
+          <div className="flex flex-wrap gap-3 animate-pulse" aria-busy="true">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-14 w-44 rounded-xl bg-muted/60 uneven-corners-sm" />
+            ))}
+          </div>
         </div>
       ) : (
         <ul
