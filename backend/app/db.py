@@ -38,12 +38,19 @@ def init_db() -> None:
     Base.metadata.create_all(engine)
     migrations = {
         "products": {"made_on": "VARCHAR(10)"},
+        "listing_submissions": {"images": "JSON"},
         "artisans": {
             "years_experience": "INTEGER",
             "story_consent_status": "VARCHAR(20) NOT NULL DEFAULT 'pending'",
             "photo_consent_status": "VARCHAR(20) NOT NULL DEFAULT 'pending'",
         },
-        "users": {"artisan_id": "VARCHAR(40)"},
+        "users": {
+            "artisan_id": "VARCHAR(40)",
+            "mfa_secret": "VARCHAR(64)",
+            "mfa_enabled": "BOOLEAN NOT NULL DEFAULT 0",
+            "mfa_recovery_codes": "JSON",
+            "mfa_last_code": "VARCHAR(12)",
+        },
     }
     inspector = inspect(engine)
     for table, additions in migrations.items():
@@ -76,11 +83,57 @@ def _backfill_foundation_records() -> None:
     from sqlalchemy import select
     from . import audit
     from .models import (
-        Artisan, ConsentVersion, NGO, Product, ProductProvenanceVersion,
+        Artisan, ArtisanStory, ConsentVersion, Craft, CraftKnowledge,
+        KnowledgeRelationship, NGO, Product, ProductProvenanceVersion,
     )
 
     with SessionLocal() as db:
         changed = False
+        for craft in db.scalars(select(Craft)):
+            if db.scalar(select(CraftKnowledge.id).where(CraftKnowledge.craft_id == craft.id).limit(1)):
+                continue
+            db.add(CraftKnowledge(
+                id=f"knowledge_{craft.id}",
+                craft_id=craft.id,
+                title=f"{craft.name} heritage note",
+                summary=f"Demonstration heritage summary for {craft.name}. Community review required.",
+                production_steps=list(craft.steps),
+                care_instructions=["Store appropriately for the material.", "Clean gently.", "Keep away from prolonged direct heat or sunlight."],
+                source_references=["Community-reviewed source required"],
+                consent_status=craft.consent_status,
+                sensitivity="PUBLIC",
+                sample=True,
+            ))
+            if not db.scalar(select(KnowledgeRelationship.id).where(
+                KnowledgeRelationship.source_type == "craft",
+                KnowledgeRelationship.source_id == craft.id,
+            ).limit(1)):
+                db.add(KnowledgeRelationship(
+                    id=f"relationship_{craft.id}",
+                    source_type="craft",
+                    source_id=craft.id,
+                    target_type="region",
+                    target_id=craft.region,
+                    relationship="originates_from",
+                    consent_status=craft.consent_status,
+                    source_reference="Startup backfill",
+                ))
+            changed = True
+
+        for artisan in db.scalars(select(Artisan)):
+            if db.scalar(select(ArtisanStory.id).where(ArtisanStory.artisan_id == artisan.id).limit(1)):
+                continue
+            db.add(ArtisanStory(
+                id=f"story_{artisan.id}",
+                artisan_id=artisan.id,
+                title=f"Demonstration journey for {artisan.display_name}",
+                story=f"{artisan.display_name} is a fictional sample artisan. Its story illustrates NGO-supported digital access and transparent pricing.",
+                challenges=["Digital listing creation", "Transparent costing", "Marketplace visibility"],
+                ngo_support="The linked NGO supports onboarding, listing review and fulfilment coordination.",
+                consent_status=artisan.story_consent_status,
+                sample=True,
+            ))
+            changed = True
         for product in db.scalars(select(Product)):
             if db.scalar(select(ProductProvenanceVersion.id).where(
                 ProductProvenanceVersion.product_id == product.id

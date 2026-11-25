@@ -3,9 +3,11 @@
     "id": "p-101",
     "artisan_id": "art-1",
     "craft_id": "craft-warli",
-    "title": "Sample item 1",
+    "title": "Mysore Silk Saree",
     "description": "Sample product for the demo.",
-    "images": [],
+    "images": [
+      "https://images.unsplash.com/photo-1577083552431-6e5fd01aa342?auto=format&fit=crop&w=1000&q=88"
+    ],
     "made_on": "2026-09-18",
     "materials": 200,
     "hours": 6,
@@ -23,9 +25,11 @@
     "id": "p-102",
     "artisan_id": "art-2",
     "craft_id": "craft-gond",
-    "title": "Sample item 2",
+    "title": "Traditional Terracotta Pot",
     "description": "Sample product for the demo.",
-    "images": [],
+    "images": [
+      "https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5?auto=format&fit=crop&w=1000&q=88"
+    ],
     "made_on": "2026-09-22",
     "materials": 250,
     "hours": 7,
@@ -43,9 +47,11 @@
     "id": "p-103",
     "artisan_id": "art-3",
     "craft_id": "craft-dokra",
-    "title": "Sample item 3",
+    "title": "Brass Elephant Figurine",
     "description": "Sample product for the demo.",
-    "images": [],
+    "images": [
+      "https://images.unsplash.com/photo-1610701596007-11502861dcfa?auto=format&fit=crop&w=1000&q=88"
+    ],
     "made_on": "2026-09-26",
     "materials": 300,
     "hours": 8,
@@ -63,9 +69,11 @@
     "id": "p-104",
     "artisan_id": "art-4",
     "craft_id": "craft-bodo",
-    "title": "Sample item 4",
+    "title": "Hand-carved Wooden Jewellery Box",
     "description": "Sample product for the demo.",
-    "images": [],
+    "images": [
+      "https://images.unsplash.com/photo-1606722590583-6951b5ea92ad?auto=format&fit=crop&w=1000&q=88"
+    ],
     "made_on": "2026-09-30",
     "materials": 350,
     "hours": 9,
@@ -83,9 +91,11 @@
     "id": "p-105",
     "artisan_id": "art-5",
     "craft_id": "craft-warli",
-    "title": "Sample item 5",
+    "title": "Bamboo Handwoven Basket",
     "description": "Sample product for the demo.",
-    "images": [],
+    "images": [
+      "https://images.unsplash.com/photo-1577083552431-6e5fd01aa342?auto=format&fit=crop&w=1000&q=88"
+    ],
     "made_on": "2026-10-02",
     "materials": 400,
     "hours": 10,
@@ -103,9 +113,11 @@
     "id": "p-106",
     "artisan_id": "art-6",
     "craft_id": "craft-gond",
-    "title": "Sample item 6",
+    "title": "Kanchipuram Silk Scarf",
     "description": "Sample product for the demo.",
-    "images": [],
+    "images": [
+      "https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5?auto=format&fit=crop&w=1000&q=88"
+    ],
     "made_on": "2026-10-04",
     "materials": 450,
     "hours": 11,
@@ -123,9 +135,11 @@
     "id": "p-107",
     "artisan_id": "art-7",
     "craft_id": "craft-dokra",
-    "title": "Sample item 7",
+    "title": "Silver Jhumka Earrings",
     "description": "Sample product for the demo.",
-    "images": [],
+    "images": [
+      "https://images.unsplash.com/photo-1610701596007-11502861dcfa?auto=format&fit=crop&w=1000&q=88"
+    ],
     "made_on": "2026-10-06",
     "materials": 500,
     "hours": 12,
@@ -145,7 +159,9 @@
     "craft_id": "craft-bodo",
     "title": "Sample item 8",
     "description": "Sample product for the demo.",
-    "images": [],
+    "images": [
+      "https://images.unsplash.com/photo-1606722590583-6951b5ea92ad?auto=format&fit=crop&w=1000&q=88"
+    ],
     "made_on": "2026-10-08",
     "materials": 550,
     "hours": 13,
@@ -165,7 +181,9 @@
     "craft_id": "craft-warli",
     "title": "Sample item 9",
     "description": "Sample product for the demo.",
-    "images": [],
+    "images": [
+      "https://images.unsplash.com/photo-1577083552431-6e5fd01aa342?auto=format&fit=crop&w=1000&q=88"
+    ],
     "made_on": "2026-10-10",
     "materials": 600,
     "hours": 14,
@@ -185,7 +203,9 @@
     "craft_id": "craft-gond",
     "title": "Sample item 10",
     "description": "Sample product for the demo.",
-    "images": [],
+    "images": [
+      "https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5?auto=format&fit=crop&w=1000&q=88"
+    ],
     "made_on": "2026-10-12",
     "materials": 650,
     "hours": 15,
@@ -205,7 +225,9 @@
     "craft_id": "craft-dokra",
     "title": "Sample item 11",
     "description": "Sample product for the demo.",
-    "images": [],
+    "images": [
+      "https://images.unsplash.com/photo-1610701596007-11502861dcfa?auto=format&fit=crop&w=1000&q=88"
+    ],
     "made_on": "2026-10-14",
     "materials": 700,
     "hours": 16,
@@ -225,7 +247,9 @@
     "craft_id": "craft-bodo",
     "title": "Sample item 12",
     "description": "Sample product for the demo.",
-    "images": [],
+    "images": [
+      "https://images.unsplash.com/photo-1606722590583-6951b5ea92ad?auto=format&fit=crop&w=1000&q=88"
+    ],
     "made_on": "2026-10-16",
     "materials": 750,
     "hours": 17,

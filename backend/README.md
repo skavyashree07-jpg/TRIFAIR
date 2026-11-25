@@ -42,11 +42,20 @@ The shared contract is unchanged; these are additive. Please confirm.
 - **Audit:** append-only (SQLite triggers + ORM guard), each row hashes the previous one; verify with `GET /api/admin/audit/verify`.
 - **Payment callback:** HMAC `X-Signature`, idempotent on `idempotency_key`.
 
+## AI and offline workflows
+- Artisan listing suggestions are persisted as interactions and remain drafts until the artisan submits them; NGO review creates a pending product, which still needs the existing admin product approval before publication.
+- AI output review is a separate, audited workflow at `/api/ai/approvals`; it does not publish listings or change price, authenticity, or consent records.
+- NGO summaries and demand forecasts are scoped to the authenticated NGO. Forecasts exclude demonstration orders, require at least 30 recorded orders spanning 3 months, and accept a `months` horizon from 1 to 12.
+- Craft image uploads accept JPEG, PNG, or WebP, are re-encoded and stored privately, and are sent to a vision provider only when configured. Without one, the API reports that no image analysis was performed.
+- AI text and translation providers use the optional environment variables in `.env.example`; deterministic fallback responses are explicitly labeled. Voice input/output currently uses browser speech APIs only; server-side STT/TTS provider configuration is not integrated.
+- Artisan listing drafts queued while offline are stored in browser IndexedDB, then submitted through the normal authenticated listing endpoint when connectivity returns. Authentication tokens are not copied into the offline store.
+
 ## Known limits (prototype)
 - Rate limiter is in memory (per process). Use a shared store if you run several workers.
 - The audit chain assumes a single writer (fine for SQLite). Behind multiple workers, serialize appends.
-- Tables are created at startup; there are no migrations.
+- Tables are created at startup with additive compatibility updates; there is no versioned migration framework.
 - JWTs are stateless and last 8 hours; there is no logout or refresh.
+- Heritage discovery is currently a source-backed searchable guide; a public conversational AI question-answer interface is not yet available.
 
 ## Environment
 

@@ -323,6 +323,11 @@ export function ProductPage() {
         <h2 id="product-price-breakdown-heading" className="font-heading text-3xl text-foreground">
           {t("product.priceHeading")}
         </h2>
+        <p className="rounded-lg border border-border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
+          {product.labels.includes("sample")
+            ? "Illustrative demonstration breakdown. The values use recorded sample product fields and the TRIFAIR price calculation; they are not a claim of real artisan wages or real-world sales."
+            : "Recorded product price breakdown calculated by TRIFAIR. Review provenance before purchase."}
+        </p>
         <div className="village-wall-card grid gap-5 p-5 sm:grid-cols-2">
           <div className="space-y-2">
             <label

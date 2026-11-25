@@ -52,6 +52,151 @@ export interface ImpactSummary {
   sample_data: boolean;
 }
 
+export interface AiStatus {
+  provider: string;
+  fallback_available: boolean;
+  vision_provider: string;
+  sample_data: boolean;
+  human_approval_required: boolean;
+}
+
+export interface AiListingResult {
+  title: string;
+  description: string;
+  category: string;
+  tags: string[];
+  photography_suggestions: string[];
+  generated: boolean;
+  requires_human_approval: boolean;
+  disclaimer: string;
+  provider?: string;
+  fallback_used?: boolean;
+  interaction_id?: string;
+}
+
+export interface AiNgoSummary {
+  summary: string;
+  priority_actions: string[];
+  generated: boolean;
+  requires_human_approval: boolean;
+  provider?: string;
+  fallback_used?: boolean;
+}
+
+export interface AiPricingResult {
+  summary: string;
+  breakdown: {
+    materials: number;
+    labour: number;
+    ngo_support: number;
+    shipping: number;
+    platform_fee: number;
+  };
+  fairness_indicator: string;
+  generated: boolean;
+  requires_human_approval: boolean;
+  calculation_authoritative: boolean;
+  provider?: string;
+  fallback_used?: boolean;
+}
+
+export interface AiCraftRecognition {
+  possible_categories: string[];
+  visual_characteristics: string[];
+  suggested_tags: string[];
+  draft_description: string;
+  photography_problems: string[];
+  confidence?: number | null;
+  uncertainty?: string | null;
+  message?: string;
+  image_id?: string;
+  width?: number;
+  height?: number;
+  stored?: boolean;
+  generated: boolean;
+  requires_human_approval: boolean;
+  authenticity_warning: string;
+  provider?: string;
+  fallback_used?: boolean;
+}
+
+export interface AiApproval {
+  id: string;
+  interaction_id: string;
+  feature: string;
+  output: Record<string, unknown>;
+  output_type: string;
+  submitter_id: string;
+  reviewer_id: string | null;
+  ngo_id: string | null;
+  status: "PENDING" | "approved" | "rejected" | "revision_requested";
+  review_comment: string | null;
+  submitted_at: string;
+  reviewed_at: string | null;
+}
+
+export interface NgoDemandForecast {
+  scope: "ngo";
+  scope_id: string;
+  sufficient_data: boolean;
+  dataset_size: number;
+  observed_months: number;
+  minimum_required_orders: number;
+  minimum_required_months: number;
+  forecast_months: number;
+  demonstration_order_count: number;
+  observed: { month: string; order_quantity: number }[];
+  forecast: {
+    horizon: number;
+    month_offset: number;
+    predicted_order_quantity: number;
+    expected_demand_range: { minimum: number; maximum: number };
+    uncertainty: "low" | "medium" | "high" | string;
+  }[];
+  method: string;
+  evaluation: string;
+  sample_data: boolean;
+  note: string;
+}
+
+export interface ListingSubmission {
+  id: string;
+  client_submission_id: string;
+  artisan_id: string;
+  ngo_id: string;
+  ai_interaction_id: string | null;
+  images: string[];
+  title: string;
+  description: string;
+  craft_id: string;
+  tags: string[];
+  materials: number;
+  hours: number;
+  rate: number;
+  ngo_cost: number;
+  shipping: number;
+  listed_price: number | null;
+  made_on: string | null;
+  status: "PENDING" | "approved" | "rejected" | "revision_requested";
+  review_comment: string | null;
+  product_id: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+export interface AiInteraction {
+  id: string;
+  role: "admin" | "ngo" | "artisan";
+  audience: string;
+  feature: string;
+  input_summary: string;
+  output: Record<string, unknown>;
+  provider: string;
+  fallback_used: boolean;
+  human_approved: boolean;
+  created_at: string;
+}
+
 export interface OperationsReport {
   id: string;
   product_id: string | null;
@@ -59,6 +204,47 @@ export interface OperationsReport {
   description: string;
   status: string;
   created_at: string;
+}
+
+export interface HeritageCraft {
+  id: string;
+  name: string;
+  tribe: string;
+  region: string;
+  history: string;
+  steps: string[];
+  symbols: (string | { name: string; meaning?: string })[];
+  care_instructions: string[];
+  source_references: string[];
+  sample: boolean;
+}
+
+export interface HeritageDetail {
+  craft: {
+    id: string;
+    name: string;
+    tribe: string;
+    region: string;
+    history: string;
+    steps: string[];
+    symbols: (string | { name: string; meaning?: string })[];
+    gi_status: { status: string; registry_url: string | null; verified_on: string | null };
+  };
+  knowledge: {
+    summary: string;
+    production_steps: string[];
+    care_instructions: string[];
+    source_references: string[];
+    consent_status: string;
+    sensitivity: string;
+  } | null;
+  related: {
+    target_type: string;
+    target_id: string;
+    relationship: string;
+    source_reference: string | null;
+  }[];
+  sample: boolean;
 }
 
 export interface ArtisanPortal {
@@ -102,11 +288,12 @@ export function clearOperationsSession() {
 export async function operationsLogin(
   username: string,
   password: string,
+  mfaCode?: string,
 ): Promise<OperationsSession> {
   const session = (await get("/api/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, mfa_code: mfaCode || null }),
   })) as OperationsSession;
   if (typeof window !== "undefined") {
     window.sessionStorage.setItem(OPERATIONS_SESSION_KEY, JSON.stringify(session));
@@ -136,6 +323,223 @@ async function operationsRequest<T>(path: string, init: RequestInit = {}): Promi
 
 export const getOperationsDashboard = () =>
   operationsRequest<OperationsDashboard>("/api/operations/dashboard");
+
+export const getAiStatus = () => get<AiStatus>("/api/ai/status");
+
+export const generateArtisanListing = (description: string, craftHint = "") =>
+  operationsRequest<AiListingResult>("/api/ai/artisan/listing", {
+    method: "POST",
+    body: JSON.stringify({ description, craft_hint: craftHint }),
+  });
+
+export const getNgoAiSummary = () =>
+  operationsRequest<AiNgoSummary>("/api/ai/ngo/summary", {
+    method: "POST",
+  });
+
+export const getNgoDemandForecast = (months = 3) =>
+  operationsRequest<NgoDemandForecast>(
+    `/api/intelligence/forecast/ngo?months=${encodeURIComponent(months)}`,
+  );
+
+export const getNgoDemandInsights = () =>
+  operationsRequest<{
+    scope: "ngo";
+    scope_id: string;
+    period: { start: string; end: string };
+    dataset_size: number;
+    method: string;
+    confidence: { level: "low" | "medium"; sample_size: number; real_world_market_claim: boolean };
+    insights: {
+      catalogue_size: number;
+      order_count: number;
+      craft_catalogue_counts: Record<string, number>;
+      craft_order_counts: Record<string, number>;
+      popular_crafts: { craft_id: string; order_count: number }[];
+      demonstration_order_count: number;
+      note: string;
+    };
+    generated_at: string;
+  }>("/api/intelligence/demand/ngo");
+
+export const explainProductPrice = (productId: string) =>
+  operationsRequest<AiPricingResult>("/api/ai/pricing/explain", {
+    method: "POST",
+    body: JSON.stringify({ product_id: productId }),
+  });
+
+export const recognizeCraftDescription = (description: string) =>
+  operationsRequest<AiCraftRecognition>("/api/ai/craft/recognize", {
+    method: "POST",
+    body: JSON.stringify({ description, image_present: false }),
+  });
+
+export const recognizeCraftImage = (file: File, description = "") => {
+  const session = getOperationsSession();
+  if (!session) throw new Error("Please sign in to continue.");
+  const form = new FormData();
+  form.append("file", file);
+  return fetch(`${API_BASE}/api/ai/craft/upload?description=${encodeURIComponent(description)}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${session.access_token}` },
+    body: form,
+  }).then(async (response) => {
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(
+        typeof body?.detail === "string" ? body.detail : `Upload failed: ${response.status}`,
+      );
+    }
+    return body as AiCraftRecognition & {
+      image_id: string;
+      width: number;
+      height: number;
+      stored: boolean;
+      public_url: string | null;
+    };
+  });
+};
+
+export const getAiInteractions = () => operationsRequest<AiInteraction[]>("/api/ai/interactions");
+
+export const enrollMfa = () =>
+  operationsRequest<{
+    provisioning_uri: string;
+    secret: string;
+    message: string;
+  }>("/api/auth/mfa/enroll", { method: "POST" });
+
+export const confirmMfa = (code: string) =>
+  operationsRequest<{
+    enabled: boolean;
+    recovery_codes: string[];
+    warning: string;
+  }>("/api/auth/mfa/confirm", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+
+export const disableMfa = (code: string) =>
+  operationsRequest<{ enabled: boolean }>("/api/auth/mfa/disable", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+
+export const translateAiText = (text: string, targetLanguage: "en" | "hi" | "kn") =>
+  operationsRequest<{
+    original: string;
+    translated: string;
+    target_language: "en" | "hi" | "kn";
+    provider: string;
+    fallback_used: boolean;
+    message?: string;
+  }>("/api/ai/translate", {
+    method: "POST",
+    body: JSON.stringify({ text, target_language: targetLanguage }),
+  });
+
+export const submitAiApproval = (interactionId: string, outputType: string) =>
+  operationsRequest<AiApproval>("/api/ai/approvals", {
+    method: "POST",
+    body: JSON.stringify({ interaction_id: interactionId, output_type: outputType }),
+  });
+
+export const getAiApprovals = () => operationsRequest<AiApproval[]>("/api/ai/approvals");
+
+export const decideAiApproval = (
+  approvalId: string,
+  status: "approved" | "rejected" | "revision_requested",
+  reviewComment?: string,
+) =>
+  operationsRequest<AiApproval>(`/api/ai/approvals/${encodeURIComponent(approvalId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status, review_comment: reviewComment ?? null }),
+  });
+
+export const submitArtisanListing = (body: {
+  client_submission_id: string;
+  ai_interaction_id?: string | null;
+  images?: string[];
+  title: string;
+  description: string;
+  craft_id: string;
+  tags: string[];
+  materials: number;
+  hours: number;
+  rate: number;
+  ngo_cost: number;
+  shipping: number;
+  listed_price?: number | null;
+  made_on?: string | null;
+}) =>
+  operationsRequest<ListingSubmission>("/api/artisan/listing-submissions", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+export const getArtisanListingSubmissions = () =>
+  operationsRequest<ListingSubmission[]>("/api/artisan/listing-submissions");
+
+export const getNgoListingSubmissions = () =>
+  operationsRequest<ListingSubmission[]>("/api/ngo/listing-submissions");
+
+export const decideNgoListingSubmission = (
+  submissionId: string,
+  status: "approved" | "rejected" | "revision_requested",
+  reviewComment?: string,
+) =>
+  operationsRequest<ListingSubmission>(
+    `/api/ngo/listing-submissions/${encodeURIComponent(submissionId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ status, review_comment: reviewComment ?? null }),
+    },
+  );
+
+export interface CulturalKnowledge {
+  id: string;
+  title: string;
+  content: string;
+  language: "en" | "hi" | "kn";
+  region: string;
+  source_attribution: string;
+  contributor_consent: string;
+  status: "draft" | "under_review" | "approved" | "rejected" | "withdrawn";
+  revision_history: Record<string, unknown>[];
+  review_comment: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export const getApprovedCulturalKnowledge = () =>
+  get<CulturalKnowledge[]>("/api/cultural/approved");
+
+export const submitCulturalKnowledge = (body: {
+  craft_id?: string | null;
+  title: string;
+  content: string;
+  language: "en" | "hi" | "kn";
+  region: string;
+  source_attribution: string;
+  contributor_consent: "pending" | "consented" | "withdrawn";
+}) =>
+  operationsRequest<CulturalKnowledge>("/api/cultural/submissions", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+export const runVoiceCommand = (text: string, language: "en" | "hi" | "kn" = "en") =>
+  operationsRequest<{
+    intent: string;
+    suggested_route: string;
+    response: string;
+    provider: string;
+    fallback_used: boolean;
+    requires_human_confirmation: boolean;
+  }>("/api/ai/voice/command", {
+    method: "POST",
+    body: JSON.stringify({ text, language }),
+  });
 
 export const getManagedArtisans = () => operationsRequest<Artisan[]>("/api/ngo/artisans");
 
@@ -246,6 +650,52 @@ export const getOperationsAudit = () =>
 
 export const getOperationsReports = () =>
   operationsRequest<OperationsReport[]>("/api/admin/reports");
+
+export const getHeritageCrafts = () =>
+  USE_REAL_API
+    ? get<HeritageCraft[]>("/api/heritage/crafts")
+    : Promise.resolve(
+        crafts().map((craft) => ({
+          id: craft.id,
+          name: craft.name,
+          tribe: craft.tribe,
+          region: craft.region,
+          history: craft.history,
+          steps: craft.steps,
+          symbols: craft.symbols,
+          care_instructions: [],
+          source_references: [],
+          sample: true,
+        })),
+      );
+
+export const getHeritageCraft = (craftId: string) =>
+  USE_REAL_API
+    ? get<HeritageDetail>(`/api/heritage/crafts/${encodeURIComponent(craftId)}`)
+    : getCraft(craftId).then((craft) =>
+        craft
+          ? ({
+              craft,
+              knowledge: {
+                summary: craft.history,
+                production_steps: craft.steps,
+                care_instructions: [],
+                source_references: [],
+                consent_status: craft.consent_status,
+                sensitivity: "PUBLIC",
+              },
+              related: [],
+              sample: true,
+            } as HeritageDetail)
+          : Promise.reject(new Error("Heritage record not found")),
+      );
+
+export const getLearningCatalogue = () =>
+  USE_REAL_API
+    ? get<{ key: string; title: string; language: string; minutes: number }[]>(
+        "/api/heritage/learning",
+      )
+    : Promise.resolve([]);
 
 export const decideOperationsReport = (
   reportId: string,

@@ -10,9 +10,9 @@ import { Logo } from "@/components/art/Logo";
 const NAV = [
   { to: "/", key: "nav.home" },
   { to: "/shop", key: "nav.shop" },
+  { to: "/heritage-guide", key: "nav.heritage" },
   { to: "/verify", key: "nav.verify" },
-  { to: "/about", key: "nav.about" },
-  { to: "/admin", key: "nav.admin" },
+  { to: "/operations", key: "nav.workspace" },
   { to: "/help", key: "nav.help" },
 ] as const;
 
@@ -334,6 +334,8 @@ export function SiteLayout({ children }: { children: ReactNode }) {
                 "privacy",
                 "help",
                 "report",
+                "image-recognition",
+                "voice-assistant",
               ] as const
             ).map((k) => (
               <Link
@@ -349,7 +351,11 @@ export function SiteLayout({ children }: { children: ReactNode }) {
                       ? t("nav.fairPrice")
                       : k === "stories"
                         ? t("nav.stories")
-                        : t(`footer.${k}`)}
+                        : k === "image-recognition"
+                          ? "Image recognition"
+                          : k === "voice-assistant"
+                            ? "Voice assistant"
+                            : t(`footer.${k}`)}
               </Link>
             ))}
           </nav>

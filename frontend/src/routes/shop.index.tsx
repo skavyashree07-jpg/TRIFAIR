@@ -333,7 +333,11 @@ export function ShopPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredProducts.map((product) => (
             <div key={product.id} className="space-y-3">
-              <ProductCard product={product} craft={craftMap.get(product.craft_id) ?? null} />
+              <ProductCard
+                product={product}
+                craft={craftMap.get(product.craft_id) ?? null}
+                artisan={artisanMap.get(product.artisan_id) ?? null}
+              />
 
               {(() => {
                 const artisan = artisanMap.get(product.artisan_id);

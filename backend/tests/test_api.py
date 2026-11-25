@@ -2,6 +2,8 @@
 import hashlib
 import hmac
 import json
+import io
+from PIL import Image
 
 import pytest
 from fastapi.testclient import TestClient
@@ -505,3 +507,355 @@ def test_provenance_history_is_append_only(client):
             with pytest.raises(Exception):
                 db.commit()
             db.rollback()
+
+
+def test_heritage_knowledge_and_learning_progress(client):
+    crafts = client.get("/api/heritage/crafts")
+    assert crafts.status_code == 200
+    assert crafts.json()
+    assert crafts.json()[0]["source_references"]
+
+    detail = client.get("/api/heritage/crafts/craft_warli")
+    assert detail.status_code == 200
+    assert "production_steps" in detail.json()["knowledge"]
+    assert "care_instructions" in detail.json()["knowledge"]
+    assert detail.json()["related"]
+
+    ngo = login(client, "ngo_one")
+    artisan = client.post("/api/ngo/artisans", headers=ngo, json={
+        "display_name": "Learning Test Artisan",
+        "village": "Sample Village",
+        "craft_id": "craft_warli",
+        "consent_status": "consented",
+    }).json()
+    account = client.post(
+        f"/api/admin/artisans/{artisan['id']}/account",
+        headers=login(client, "admin"),
+        json={"username": "learning_foundation_artisan", "password": "learning-foundation-pass-123"},
+    )
+    assert account.status_code == 201
+    login_result = client.post("/api/auth/login", json={
+        "username": "learning_foundation_artisan",
+        "password": "learning-foundation-pass-123",
+    }).json()
+    headers = {"Authorization": f"Bearer {login_result['access_token']}"}
+    update = client.put("/api/heritage/learning/progress", headers=headers, json={
+        "module_key": "product-photography",
+        "progress_pct": 75,
+        "language": "en",
+        "status": "IN_PROGRESS",
+    })
+    assert update.status_code == 200
+    assert update.json()["progress_pct"] == 75
+    assert client.get("/api/heritage/learning/progress", headers=headers).json()[0]["module_key"] == "product-photography"
+
+
+def test_offline_sync_duplicate_and_owner_access(client):
+    ngo = login(client, "ngo_one")
+    first = client.post("/api/offline/sync", headers=ngo, json={
+        "client_record_id": "offline-product-001",
+        "entity_type": "product",
+        "entity_id": "prod_s1",
+        "operation": "UPDATE",
+        "payload": {"title": "Offline draft title"},
+    })
+    assert first.status_code == 200
+    duplicate = client.post("/api/offline/sync", headers=ngo, json={
+        "client_record_id": "offline-product-001",
+        "entity_type": "product",
+        "entity_id": "prod_s1",
+        "operation": "UPDATE",
+        "payload": {"title": "Changed offline draft title"},
+    })
+    assert duplicate.json()["duplicate"] is True
+    assert duplicate.json()["record"]["id"] == first.json()["record"]["id"]
+
+    two = login(client, "ngo_two")
+    assert all(row["client_record_id"] != "offline-product-001"
+               for row in client.get("/api/offline/sync", headers=two).json())
+
+
+def test_voice_command_and_intelligence_alerts(client):
+    ngo = login(client, "ngo_one")
+    voice = client.post("/api/ai/voice/command", headers=ngo, json={
+        "text": "Show pending orders",
+        "language": "en",
+    })
+    assert voice.status_code == 200
+    assert voice.json()["intent"] == "orders"
+    assert voice.json()["fallback_used"] is True
+
+    demand = client.get("/api/intelligence/demand/ngo", headers=ngo)
+    assert demand.status_code == 200
+    assert demand.json()["dataset_size"] >= 0
+    assert demand.json()["confidence"]["real_world_market_claim"] is False
+
+    admin = login(client, "admin")
+    scan = client.post("/api/intelligence/similarity/scan", headers=admin)
+    assert scan.status_code == 200
+    assert "human" in scan.json()["note"].lower()
+
+
+def test_ai_listing_requires_artisan_and_rejects_invalid_input(client):
+    assert client.post("/api/ai/artisan/listing", json={
+        "description": "A sample product",
+    }).status_code == 401
+    ngo = login(client, "ngo_one")
+    assert client.post("/api/ai/artisan/listing", headers=ngo, json={
+        "description": "A sample product",
+    }).status_code == 403
+    admin = login(client, "admin")
+    invalid = client.post("/api/ai/artisan/listing", headers=admin, json={
+        "description": "x",
+    })
+    assert invalid.status_code == 403
+
+
+def test_ai_voice_and_pricing_validation(client):
+    ngo = login(client, "ngo_one")
+    invalid_language = client.post("/api/ai/voice/command", headers=ngo, json={
+        "text": "Show my orders",
+        "language": "fr",
+    })
+    assert invalid_language.status_code == 422
+
+    missing_product = client.post("/api/ai/pricing/explain", headers=ngo, json={
+        "product_id": "missing-product",
+    })
+    assert missing_product.status_code == 404
+
+    wrong_ngo_product = client.post("/api/ai/pricing/explain", headers=ngo, json={
+        "product_id": "prod_s4",
+    })
+    assert wrong_ngo_product.status_code == 404
+
+
+def test_ai_approval_is_role_protected_and_persistent(client):
+    ngo = login(client, "ngo_one")
+    artisan = client.post("/api/ngo/artisans", headers=ngo, json={
+        "display_name": "Approval Test Artisan",
+        "village": "Sample Village",
+        "craft_id": "craft_warli",
+        "consent_status": "consented",
+    }).json()
+    account = client.post(
+        f"/api/admin/artisans/{artisan['id']}/account",
+        headers=login(client, "admin"),
+        json={"username": "approval_test_artisan", "password": "approval-test-pass-123"},
+    )
+    assert account.status_code == 201
+    login_result = client.post("/api/auth/login", json={
+        "username": "approval_test_artisan",
+        "password": "approval-test-pass-123",
+    }).json()
+    headers = {"Authorization": f"Bearer {login_result['access_token']}"}
+    generated = client.post("/api/ai/artisan/listing", headers=headers, json={
+        "description": "A hand painted cotton wall panel with geometric motifs",
+        "craft_hint": "Warli-inspired painting",
+    })
+    assert generated.status_code == 200
+
+    interaction_id = client.get("/api/ai/interactions", headers=headers).json()[0]["id"]
+    submitted = client.post("/api/ai/approvals", headers=headers, json={
+        "interaction_id": interaction_id,
+        "output_type": "listing_suggestion",
+    })
+    assert submitted.status_code == 201
+    approval_id = submitted.json()["id"]
+    assert submitted.json()["status"] == "PENDING"
+    assert submitted.json()["feature"] == "listing_assistant"
+    assert submitted.json()["output"]["requires_human_approval"] is True
+
+    assert client.patch(f"/api/ai/approvals/{approval_id}", headers=headers, json={
+        "status": "approved",
+    }).status_code == 403
+
+    decided = client.patch(f"/api/ai/approvals/{approval_id}", headers=ngo, json={
+        "status": "approved",
+        "review_comment": "Suggestion reviewed without publishing.",
+    })
+    assert decided.status_code == 200
+    assert decided.json()["status"] == "approved"
+    assert decided.json()["review_comment"] == "Suggestion reviewed without publishing."
+    assert client.get("/api/ai/approvals", headers=headers).json()[0]["status"] == "approved"
+
+
+def test_controlled_listing_submission_requires_ngo_review(client):
+    ngo = login(client, "ngo_one")
+    artisan = client.post("/api/ngo/artisans", headers=ngo, json={
+        "display_name": "Listing Submission Artisan",
+        "village": "Sample Village",
+        "craft_id": "craft_warli",
+        "consent_status": "consented",
+    }).json()
+    account = client.post(
+        f"/api/admin/artisans/{artisan['id']}/account",
+        headers=login(client, "admin"),
+        json={"username": "listing_submission_artisan", "password": "listing-submission-pass-123"},
+    )
+    assert account.status_code == 201
+    login_result = client.post("/api/auth/login", json={
+        "username": "listing_submission_artisan",
+        "password": "listing-submission-pass-123",
+    }).json()
+    headers = {"Authorization": f"Bearer {login_result['access_token']}"}
+    body = {
+        "client_submission_id": "controlled-listing-001",
+        "title": "Reviewed cotton wall panel",
+        "description": "A hand painted cotton wall panel for sample listing review.",
+        "craft_id": "craft_warli",
+        "tags": ["wall panel", "hand painted"],
+        "materials": 300,
+        "hours": 10,
+        "rate": 80,
+        "ngo_cost": 100,
+        "shipping": 120,
+    }
+    submitted = client.post("/api/artisan/listing-submissions", headers=headers, json=body)
+    assert submitted.status_code == 201
+    submission_id = submitted.json()["id"]
+    assert submitted.json()["status"] == "PENDING"
+    assert submitted.json()["product_id"] is None
+
+    duplicate = client.post("/api/artisan/listing-submissions", headers=headers, json=body)
+    assert duplicate.status_code == 201
+    assert duplicate.json()["id"] == submission_id
+
+    wrong_ngo = login(client, "ngo_two")
+    assert client.patch(
+        f"/api/ngo/listing-submissions/{submission_id}",
+        headers=wrong_ngo,
+        json={"status": "approved"},
+    ).status_code == 404
+
+    approved = client.patch(
+        f"/api/ngo/listing-submissions/{submission_id}",
+        headers=ngo,
+        json={"status": "approved", "review_comment": "Listing reviewed and accepted."},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved"
+    assert approved.json()["product_id"]
+    assert client.get(f"/api/products/{approved.json()['product_id']}").status_code == 404
+
+
+def test_secure_craft_image_upload_and_fallback(client):
+    buffer = io.BytesIO()
+    Image.new("RGB", (200, 200), color=(120, 80, 40)).save(buffer, format="PNG")
+    admin = login(client, "admin")
+
+    invalid = client.post(
+        "/api/ai/craft/upload",
+        headers=admin,
+        files={"file": ("craft.txt", b"not an image", "text/plain")},
+        data={"description": "Dokra brass craft"},
+    )
+    assert invalid.status_code == 422
+
+    uploaded = client.post(
+        "/api/ai/craft/upload",
+        headers=admin,
+        files={"file": ("craft.png", buffer.getvalue(), "image/png")},
+        data={"description": "Dokra lost-wax brass craft"},
+    )
+    assert uploaded.status_code == 200
+    assert uploaded.json()["stored"] is True
+    assert uploaded.json()["public_url"] is None
+    assert uploaded.json()["fallback_used"] is True
+    assert "provider" in uploaded.json()
+    assert uploaded.json()["requires_human_approval"] is True
+
+
+def test_mfa_enrollment_confirmation_and_login(client):
+    from app.db import SessionLocal
+    from app.models import User
+    from app.security import _totp
+
+    headers = login(client, "admin")
+    enrollment = client.post("/api/auth/mfa/enroll", headers=headers)
+    assert enrollment.status_code == 200
+    secret = enrollment.json()["secret"]
+    code = _totp(secret)
+    confirmed = client.post("/api/auth/mfa/confirm", headers=headers, json={"code": code})
+    assert confirmed.status_code == 200
+    assert confirmed.json()["enabled"] is True
+    assert confirmed.json()["recovery_codes"]
+
+    challenge = client.post("/api/auth/login", json={"username": "admin", "password": PW})
+    assert challenge.status_code == 401
+    assert "MFA" in challenge.json()["detail"]
+
+    now_code = _totp(secret)
+    logged = client.post("/api/auth/login", json={
+        "username": "admin",
+        "password": PW,
+        "mfa_code": now_code,
+    })
+    assert logged.status_code == 200
+    assert logged.json()["role"] == "admin"
+
+    replay = client.post("/api/auth/login", json={
+        "username": "admin",
+        "password": PW,
+        "mfa_code": now_code,
+    })
+    assert replay.status_code == 401
+
+    # Cleanup: disable MFA for later tests without resetting other records.
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.username == "admin"))
+        user.mfa_enabled = False
+        user.mfa_secret = None
+        user.mfa_recovery_codes = []
+        user.mfa_last_code = None
+        db.commit()
+
+
+def test_community_cultural_knowledge_review(client):
+    ngo = login(client, "ngo_one")
+    submitted = client.post("/api/cultural/submissions", headers=ngo, json={
+        "craft_id": "craft_warli",
+        "title": "Community review sample",
+        "content": "This is a synthetic community-submitted record for testing review states.",
+        "language": "en",
+        "region": "Sample region",
+        "source_attribution": "Sample community reviewer record",
+        "contributor_consent": "consented",
+    })
+    assert submitted.status_code == 201
+    assert submitted.json()["status"] == "draft"
+    sid = submitted.json()["id"]
+    assert sid not in {row["id"] for row in client.get("/api/cultural/approved").json()}
+
+    admin = login(client, "admin")
+    under_review = client.patch(
+        f"/api/cultural/submissions/{sid}",
+        headers=admin,
+        json={"status": "under_review", "review_comment": "Source review started."},
+    )
+    assert under_review.status_code == 200
+    approved = client.patch(
+        f"/api/cultural/submissions/{sid}",
+        headers=admin,
+        json={"status": "approved", "review_comment": "Approved for demonstration only."},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["revision_history"]
+    assert sid in {row["id"] for row in client.get("/api/cultural/approved").json()}
+
+
+def test_translation_and_real_forecast_fallback(client):
+    ngo = login(client, "ngo_one")
+    translated = client.post("/api/ai/translate", headers=ngo, json={
+        "text": "This craft is hand finished.",
+        "target_language": "hi",
+    })
+    assert translated.status_code == 200
+    assert translated.json()["original"] == "This craft is hand finished."
+    assert translated.json()["fallback_used"] is True
+
+    forecast = client.get("/api/intelligence/forecast/ngo", headers=ngo)
+    assert forecast.status_code == 200
+    assert forecast.json()["sufficient_data"] is False
+    assert forecast.json()["forecast"] == []
+    assert forecast.json()["sample_data"] is True

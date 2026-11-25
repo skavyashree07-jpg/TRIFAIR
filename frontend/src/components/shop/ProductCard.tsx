@@ -1,23 +1,41 @@
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, Heart, Tag } from "lucide-react";
+import { ArrowRight, Heart, ShoppingCart, Tag } from "lucide-react";
 import { formatPrice, priceOf } from "@/api";
-import type { Craft, Product } from "@/types";
+import type { Artisan, Craft, Product } from "@/types";
 import { CraftArtwork } from "@/components/art/CraftArtwork";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { toggleSavedProduct, useWishlistIds } from "@/lib/saved-products";
+import { useContext, useState } from "react";
+import { CartContext } from "@/lib/cart-store";
+
+const REAL_PRODUCT_IMAGES: Record<string, string> = {
+  "craft-warli":
+    "https://images.unsplash.com/photo-1577083552431-6e5fd01aa342?auto=format&fit=crop&w=1000&q=88",
+  "craft-gond":
+    "https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5?auto=format&fit=crop&w=1000&q=88",
+  "craft-dokra":
+    "https://images.unsplash.com/photo-1610701596007-11502861dcfa?auto=format&fit=crop&w=1000&q=88",
+  "craft-bodo":
+    "https://images.unsplash.com/photo-1606722590583-6951b5ea92ad?auto=format&fit=crop&w=1000&q=88",
+};
 
 export interface ProductCardProps {
   product: Product;
   craft?: Craft | null | undefined;
+  artisan?: Artisan | null | undefined;
 }
 
-export function ProductCard({ product, craft }: ProductCardProps) {
+export function ProductCard({ product, craft, artisan }: ProductCardProps) {
   const { t, i18n } = useTranslation();
+  const cart = useContext(CartContext);
+  const [added, setAdded] = useState(false);
   const savedIds = useWishlistIds();
   const isSaved = savedIds.includes(product.id);
   const price = priceOf(product);
   const wageShare = price.total > 0 ? Math.round((price.components.labour / price.total) * 100) : 0;
+  const normalizedCraftId = product.craft_id.replace(/_/g, "-");
+  const demoPhotograph = REAL_PRODUCT_IMAGES[normalizedCraftId];
 
   return (
     <article className="village-wall-card uneven-corners flex flex-col justify-between overflow-hidden transition-all hover:-translate-y-0.5 hover:shadow-md">
@@ -30,8 +48,26 @@ export function ProductCard({ product, craft }: ProductCardProps) {
               className="h-full w-full object-cover"
               loading="lazy"
             />
+          ) : demoPhotograph ? (
+            <img
+              src={demoPhotograph}
+              alt={`${craft?.name ?? "Handcrafted product"} demonstration photograph`}
+              className="h-full w-full object-cover"
+              loading="lazy"
+            />
           ) : (
-            <CraftArtwork craftId={product.craft_id} title={product.title} />
+            <div className="grid h-full place-items-center px-6 text-center">
+              <div>
+                <CraftArtwork
+                  craftId={product.craft_id}
+                  title={product.title}
+                  className="mx-auto max-h-56 max-w-md"
+                />
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Demonstration illustration: no consented product photograph is recorded
+                </p>
+              </div>
+            </div>
           )}
           <div className="absolute right-3 top-3">
             <StatusBadge status={product.status} />
@@ -61,6 +97,15 @@ export function ProductCard({ product, craft }: ProductCardProps) {
           )}
 
           <h3 className="font-heading text-xl text-foreground line-clamp-1">{product.title}</h3>
+          {artisan && (
+            <Link
+              to="/artisans/$id"
+              params={{ id: artisan.id }}
+              className="block text-sm font-semibold text-primary underline-offset-4 hover:underline"
+            >
+              by {artisan.display_name}
+            </Link>
+          )}
 
           <p className="text-sm text-muted-foreground line-clamp-2">{product.description}</p>
 
@@ -115,6 +160,17 @@ export function ProductCard({ product, craft }: ProductCardProps) {
           <span>{t("shop.viewDetails")}</span>
           <ArrowRight className="size-4" aria-hidden="true" />
         </Link>
+        <button
+          type="button"
+          onClick={() => {
+            cart?.add(product.id);
+            setAdded(true);
+          }}
+          className="tap w-full inline-flex items-center justify-center gap-2 rounded-lg border border-input px-4 py-2.5 text-sm font-semibold text-foreground transition-all hover:bg-muted"
+        >
+          <ShoppingCart className="size-4" aria-hidden="true" />
+          {added ? "Added to cart" : "Add to cart"}
+        </button>
       </div>
     </article>
   );

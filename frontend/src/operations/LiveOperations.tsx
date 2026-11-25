@@ -32,9 +32,11 @@ import {
   type OperationsSession,
   type Product,
 } from "@/api";
+import AiWorkspace from "./AiWorkspace";
 import "./live-operations.css";
 
-type Page = "dashboard" | "artisans" | "products" | "review" | "audit" | "reports" | "accounts";
+type Page =
+  "dashboard" | "artisans" | "products" | "review" | "audit" | "reports" | "accounts" | "ai";
 type AuditEntry = {
   id: number;
   ts: string;
@@ -93,12 +95,19 @@ function ProductTag({ product }: { product: Product }) {
   );
 }
 
-export default function LiveOperations() {
+export default function LiveOperations({
+  initialPage = "dashboard",
+  allowedRole,
+}: {
+  initialPage?: Page;
+  allowedRole?: "admin" | "ngo" | "artisan";
+} = {}) {
   const { t } = useTranslation();
   const [session, setSession] = useState<OperationsSession | null>(() => getOperationsSession());
-  const [page, setPage] = useState<Page>("dashboard");
+  const [page, setPage] = useState<Page>(initialPage);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
   const [dashboard, setDashboard] = useState<OperationsDashboard | null>(null);
   const [artisans, setArtisans] = useState<Artisan[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -214,6 +223,7 @@ export default function LiveOperations() {
         audit: t("operations.audit"),
         reports: t("operations.reports"),
         accounts: t("operations.accounts"),
+        ai: t("operations.ai"),
       })[page],
     [page, t],
   );
@@ -223,7 +233,7 @@ export default function LiveOperations() {
     setBusy(true);
     setError("");
     try {
-      const loggedIn = await operationsLogin(username, password);
+      const loggedIn = await operationsLogin(username, password, mfaCode || undefined);
       setSession(loggedIn);
       setPage("dashboard");
       setPassword("");
@@ -416,6 +426,18 @@ export default function LiveOperations() {
               className="w-full rounded-lg border border-input bg-background px-3 py-2"
             />
           </label>
+          <label className="block space-y-1 text-sm font-medium">
+            MFA code
+            <input
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={12}
+              value={mfaCode}
+              onChange={(event) => setMfaCode(event.target.value)}
+              placeholder="Required only when MFA is enabled"
+              className="w-full rounded-lg border border-input bg-background px-3 py-2"
+            />
+          </label>
           <button
             disabled={busy}
             className="w-full rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground disabled:opacity-60"
@@ -432,12 +454,31 @@ export default function LiveOperations() {
     );
   }
 
+  if (allowedRole && session.role !== allowedRole) {
+    return (
+      <section className="mx-auto max-w-lg space-y-4 rounded-xl border border-border bg-card p-6">
+        <h1 className="font-heading text-3xl">Role access required</h1>
+        <p className="text-muted-foreground">
+          This workspace is available only to {allowedRole} accounts. Sign out and use an authorized
+          account.
+        </p>
+        <button
+          type="button"
+          onClick={logout}
+          className="rounded-lg border border-input px-4 py-2 text-sm font-semibold"
+        >
+          Sign out
+        </button>
+      </section>
+    );
+  }
+
   const pages: Page[] =
     session.role === "admin"
-      ? ["dashboard", "review", "reports", "audit", "accounts"]
+      ? ["dashboard", "review", "reports", "audit", "accounts", "ai"]
       : session.role === "ngo"
-        ? ["dashboard", "artisans", "products"]
-        : ["dashboard", "products"];
+        ? ["dashboard", "artisans", "products", "ai"]
+        : ["dashboard", "products", "ai"];
   const formatMoney = (amount: number) =>
     new Intl.NumberFormat("en-IN", {
       style: "currency",
@@ -1127,6 +1168,14 @@ export default function LiveOperations() {
             ))}
           </section>
         </div>
+      )}
+
+      {page === "ai" && (
+        <AiWorkspace
+          session={session}
+          products={session.role === "admin" ? adminProducts : products}
+          crafts={crafts}
+        />
       )}
     </section>
   );

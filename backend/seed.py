@@ -18,8 +18,9 @@ from app import audit, qr
 from app.config import get_settings
 from app.db import Base, SessionLocal, engine, init_db
 from app.models import (
-    NGO, Artisan, Craft, ConsentVersion, Design, Licence, Order,
-    PayoutLedger, Product, ProductProvenanceVersion, User,
+    NGO, Artisan, ArtisanStory, Craft, CraftKnowledge, ConsentVersion,
+    Design, KnowledgeRelationship, Licence, Order, PayoutLedger, Product,
+    ProductMedia, ProductProvenanceVersion, User,
 )
 from app.pricing import calculate_price, q2
 from app.security import hash_password
@@ -44,12 +45,52 @@ def seed(db, demo_password: str) -> dict:
     s = get_settings()
     for rec in load("crafts.json"):
         db.add(Craft(**cols(Craft, rec)))
+    db.flush()
+    for craft in db.scalars(select(Craft)):
+        existing = db.scalar(select(CraftKnowledge.id).where(CraftKnowledge.craft_id == craft.id))
+        if existing:
+            continue
+        db.add(CraftKnowledge(
+            id=f"knowledge_{craft.id}",
+            craft_id=craft.id,
+            title=f"{craft.name} heritage note",
+            summary=f"Demonstration heritage summary for {craft.name}. Community review and sourced references are required.",
+            production_steps=list(craft.steps),
+            care_instructions=["Store away from moisture.", "Clean gently according to material.", "Avoid direct heat or prolonged sunlight."],
+            source_references=["Community-reviewed source required"],
+            consent_status=craft.consent_status,
+            sensitivity="PUBLIC",
+            sample=True,
+        ))
+        db.add(KnowledgeRelationship(
+            id=f"relationship_{craft.id}",
+            source_type="craft",
+            source_id=craft.id,
+            target_type="region",
+            target_id=craft.region,
+            relationship="originates_from",
+            consent_status=craft.consent_status,
+            source_reference="Synthetic seed record",
+        ))
     for rec in load("ngos.json"):
         db.add(NGO(**cols(NGO, rec)))
     db.flush()
     for rec in load("artisans.json"):
         db.add(Artisan(**cols(Artisan, rec)))
     db.flush()
+    for artisan in db.scalars(select(Artisan)):
+        if db.scalar(select(ArtisanStory.id).where(ArtisanStory.artisan_id == artisan.id)):
+            continue
+        db.add(ArtisanStory(
+            id=f"story_{artisan.id}",
+            artisan_id=artisan.id,
+            title=f"Demonstration journey for {artisan.display_name}",
+            story=f"{artisan.display_name} is a fictional sample artisan. This story illustrates how NGO support can improve digital access, pricing clarity and craft documentation.",
+            challenges=["Digital listing creation", "Transparent costing", "Marketplace visibility"],
+            ngo_support="The linked NGO provides onboarding, listing review and fulfilment coordination.",
+            consent_status=artisan.story_consent_status,
+            sample=True,
+        ))
     for rec in load("products.json"):
         rec = dict(rec)
         if not qr.has_valid_signature(rec.get("qr_token", ""), s.qr_secret):

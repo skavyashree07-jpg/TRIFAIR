@@ -13,7 +13,10 @@ from vault.router import router as vault_router
 from .config import get_settings
 from .db import SessionLocal, init_db
 from .models import Craft
-from .routers import admin, ai, artisan, auth, ngo, operations, orders, passport, price, public, verify
+from .routers import (
+    admin, ai, artisan, auth, heritage, intelligence, ngo, offline,
+    operations, orders, passport, price, public, verify, cultural,
+)
 
 
 def seed_demo_database_if_empty() -> None:
@@ -51,7 +54,8 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "X-Signature"],
 )
 for r in (public.router, price.router, verify.router, auth.router, orders.router, ngo.router, admin.router,
-          artisan.router, operations.router, ai.router, passport.router, vault_router):
+          artisan.router, operations.router, ai.router, passport.router, heritage.router,
+          intelligence.router, offline.router, cultural.router, vault_router):
     app.include_router(r)
 
 

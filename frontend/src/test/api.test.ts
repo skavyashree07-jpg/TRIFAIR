@@ -8,6 +8,7 @@ import {
   getProduct,
   priceCalc,
   verifyToken,
+  getHeritageCrafts,
 } from "@/api";
 import en from "@/locales/en.json";
 import hi from "@/locales/hi.json";
@@ -25,7 +26,7 @@ describe("api", () => {
     expect(await getCraft("unknown")).toBeNull();
 
     const product = await getProduct("p-101");
-    expect(product?.title).toBe("Sample item 1");
+    expect(product?.title).toBe("Mysore Silk Saree");
     // p-108 belongs to art-8 whose consent is pending
     expect(await getProduct("p-108")).toBeNull();
     expect(await getProduct("unknown")).toBeNull();
@@ -56,6 +57,11 @@ describe("api", () => {
     expect((await verifyToken("TF-EXPIRED-001")).state).toBe("EXPIRED");
     expect((await verifyToken("TF-SAMPLE-108")).state).toBe("NOT_FOUND"); // pending-consent artisan
     expect((await verifyToken("nope")).state).toBe("NOT_FOUND");
+  });
+  it("heritage catalogue uses consented demonstration craft records", async () => {
+    const rows = await getHeritageCrafts();
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.sample)).toBe(true);
   });
 });
 

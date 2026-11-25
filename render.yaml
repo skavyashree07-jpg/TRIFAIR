@@ -39,3 +39,13 @@ services:
         value: "trifair-fallback"
       - key: TRIFAIR_VISION_PROVIDER
         value: "fallback"
+      - key: TRIFAIR_VISION_API_URL
+        sync: false
+      - key: TRIFAIR_VISION_API_KEY
+        sync: false
+      - key: TRIFAIR_VISION_MODEL
+        value: "trifair-fallback"
+      - key: TRIFAIR_UPLOAD_DIR
+        value: "./uploads"
+      - key: TRIFAIR_UPLOAD_MAX_BYTES
+        value: "5242880"

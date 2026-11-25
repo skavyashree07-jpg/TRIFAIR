@@ -41,6 +41,21 @@ class Settings:
     ai_api_key: str | None = None
     ai_model: str = "trifair-fallback"
     vision_provider: str = "fallback"
+    vision_api_url: str | None = None
+    vision_api_key: str | None = None
+    vision_model: str = "trifair-fallback"
+    upload_dir: Path = Path("./uploads")
+    upload_max_bytes: int = 5 * 1024 * 1024
+    stt_provider: str = "browser"
+    stt_api_url: str | None = None
+    stt_api_key: str | None = None
+    tts_provider: str = "browser"
+    tts_api_url: str | None = None
+    tts_api_key: str | None = None
+    translation_provider: str = "fallback"
+    translation_api_url: str | None = None
+    translation_api_key: str | None = None
+    translation_model: str = "trifair-fallback"
 
 
 @lru_cache
@@ -68,4 +83,19 @@ def get_settings() -> Settings:
         ai_api_key=os.environ.get("TRIFAIR_AI_API_KEY") or None,
         ai_model=os.environ.get("TRIFAIR_AI_MODEL", "trifair-fallback"),
         vision_provider=os.environ.get("TRIFAIR_VISION_PROVIDER", "fallback").lower(),
+        vision_api_url=os.environ.get("TRIFAIR_VISION_API_URL") or None,
+        vision_api_key=os.environ.get("TRIFAIR_VISION_API_KEY") or None,
+        vision_model=os.environ.get("TRIFAIR_VISION_MODEL", "trifair-fallback"),
+        upload_dir=Path(os.environ.get("TRIFAIR_UPLOAD_DIR", "./uploads")),
+        upload_max_bytes=int(os.environ.get("TRIFAIR_UPLOAD_MAX_BYTES", str(5 * 1024 * 1024))),
+        stt_provider=os.environ.get("TRIFAIR_STT_PROVIDER", "browser").lower(),
+        stt_api_url=os.environ.get("TRIFAIR_STT_API_URL") or None,
+        stt_api_key=os.environ.get("TRIFAIR_STT_API_KEY") or None,
+        tts_provider=os.environ.get("TRIFAIR_TTS_PROVIDER", "browser").lower(),
+        tts_api_url=os.environ.get("TRIFAIR_TTS_API_URL") or None,
+        tts_api_key=os.environ.get("TRIFAIR_TTS_API_KEY") or None,
+        translation_provider=os.environ.get("TRIFAIR_TRANSLATION_PROVIDER", "fallback").lower(),
+        translation_api_url=os.environ.get("TRIFAIR_TRANSLATION_API_URL") or None,
+        translation_api_key=os.environ.get("TRIFAIR_TRANSLATION_API_KEY") or None,
+        translation_model=os.environ.get("TRIFAIR_TRANSLATION_MODEL", "trifair-fallback"),
     )

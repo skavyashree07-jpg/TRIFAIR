@@ -13,7 +13,7 @@ from .. import audit, qr
 from ..config import get_settings
 from ..db import get_db
 from ..deps import new_id, require_ngo
-from ..models import Artisan, Craft, Order, PayoutLedger, Product, User
+from ..models import Artisan, Craft, ListingSubmission, Order, PayoutLedger, Product, User
 from ..pricing import PricingError, calculate_price, check_listing, platform_fee_for
 from ..serializers import artisan_out, order_out_staff, payout_out, product_out
 
@@ -127,6 +127,111 @@ def my_orders(user: User = Depends(require_ngo), db: Session = Depends(get_db)):
 @router.get("/payouts")
 def my_payouts(user: User = Depends(require_ngo), db: Session = Depends(get_db)):
     return [payout_out(p) for p in db.scalars(select(PayoutLedger).where(PayoutLedger.ngo_id == user.ngo_id).order_by(PayoutLedger.id))]
+
+
+class ListingDecision(BaseModel):
+    status: str = Field(pattern="^(approved|rejected|revision_requested)$")
+    review_comment: str | None = Field(default=None, max_length=2000)
+
+
+def listing_out(row: ListingSubmission) -> dict:
+    return {
+        "id": row.id,
+        "client_submission_id": row.client_submission_id,
+        "artisan_id": row.artisan_id,
+        "ngo_id": row.ngo_id,
+        "ai_interaction_id": row.ai_interaction_id,
+        "images": row.images,
+        "title": row.title,
+        "description": row.description,
+        "craft_id": row.craft_id,
+        "tags": row.tags,
+        "materials": float(row.materials),
+        "hours": float(row.hours),
+        "rate": float(row.rate),
+        "ngo_cost": float(row.ngo_cost),
+        "shipping": float(row.shipping),
+        "listed_price": float(row.listed_price) if row.listed_price is not None else None,
+        "made_on": row.made_on,
+        "status": row.status,
+        "review_comment": row.review_comment,
+        "product_id": row.product_id,
+        "created_at": row.created_at,
+        "reviewed_at": row.reviewed_at,
+    }
+
+
+@router.get("/listing-submissions")
+def listing_submissions(user: User = Depends(require_ngo), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(ListingSubmission)
+        .where(ListingSubmission.ngo_id == user.ngo_id)
+        .order_by(ListingSubmission.created_at.desc())
+    )
+    return [listing_out(row) for row in rows]
+
+
+@router.patch("/listing-submissions/{submission_id}")
+def decide_listing_submission(submission_id: str, body: ListingDecision,
+                              user: User = Depends(require_ngo), db: Session = Depends(get_db)):
+    submission = db.get(ListingSubmission, submission_id)
+    if not submission or submission.ngo_id != user.ngo_id:
+        raise HTTPException(404, "Listing submission not found")
+    if submission.status != "PENDING":
+        raise HTTPException(409, f"Listing submission is already {submission.status}")
+    if body.status == "approved":
+        try:
+            fee = platform_fee_for(
+                calculate_price(submission.materials, submission.hours, submission.rate, 0, 0, 0).artisan_share,
+                submission.ngo_cost,
+                submission.shipping,
+                get_settings().platform_fee_pct,
+            )
+            result = calculate_price(
+                submission.materials,
+                submission.hours,
+                submission.rate,
+                submission.ngo_cost,
+                submission.shipping,
+                fee,
+            )
+            listing_check = check_listing(result, submission.listed_price)
+        except PricingError as error:
+            raise HTTPException(422, str(error)) from None
+        product = Product(
+            id=new_id("prod"),
+            artisan_id=submission.artisan_id,
+            craft_id=submission.craft_id,
+            title=submission.title,
+            description=submission.description,
+            images=submission.images,
+            materials=result.materials,
+            hours=submission.hours,
+            rate=submission.rate,
+            ngo_cost=result.ngo,
+            shipping=result.shipping,
+            platform_fee=result.fee,
+            made_on=submission.made_on,
+            listed_price=listing_check.effective_price if listing_check.below_minimum else None,
+            price_review="PENDING" if listing_check.below_minimum else "NONE",
+            qr_token=qr.generate_token(get_settings().qr_secret),
+            status="PENDING",
+            labels=["NGO-submitted"],
+            sample=False,
+        )
+        db.add(product)
+        db.flush()
+        submission.product_id = product.id
+    submission.status = body.status
+    submission.reviewer_id = user.id
+    submission.review_comment = body.review_comment
+    submission.reviewed_at = audit.now_iso()
+    audit.append(db, user.username, "ngo", f"listing_submission_{body.status}", "listing_submission",
+                 submission.id,
+                 {"product_id": submission.product_id, "comment": body.review_comment})
+    db.commit()
+    db.refresh(submission)
+    return listing_out(submission)
 
 
 class PayoutPatch(BaseModel):

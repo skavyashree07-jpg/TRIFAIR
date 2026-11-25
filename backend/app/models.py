@@ -173,6 +173,10 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(10))  # admin|ngo|artisan
     ngo_id: Mapped[str | None] = mapped_column(ForeignKey("ngos.id"), nullable=True)
     artisan_id: Mapped[str | None] = mapped_column(ForeignKey("artisans.id"), nullable=True, unique=True)
+    mfa_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    mfa_recovery_codes: Mapped[list] = mapped_column(JSON, default=list)
+    mfa_last_code: Mapped[str | None] = mapped_column(String(12), nullable=True)
 
 
 class AuditLog(Base):
@@ -279,6 +283,155 @@ class OfflineSyncRecord(Base):
     conflict: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[str] = mapped_column(String(32), index=True)
     synced_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class CraftKnowledge(Base):
+    __tablename__ = "craft_knowledge"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    craft_id: Mapped[str] = mapped_column(ForeignKey("crafts.id"), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    summary: Mapped[str] = mapped_column(Text)
+    production_steps: Mapped[list] = mapped_column(JSON, default=list)
+    care_instructions: Mapped[list] = mapped_column(JSON, default=list)
+    source_references: Mapped[list] = mapped_column(JSON, default=list)
+    consent_status: Mapped[str] = mapped_column(String(20), default="pending")
+    sensitivity: Mapped[str] = mapped_column(String(20), default="PUBLIC")
+    sample: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class KnowledgeRelationship(Base):
+    __tablename__ = "knowledge_relationships"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    source_type: Mapped[str] = mapped_column(String(30), index=True)
+    source_id: Mapped[str] = mapped_column(String(40), index=True)
+    target_type: Mapped[str] = mapped_column(String(30), index=True)
+    target_id: Mapped[str] = mapped_column(String(40), index=True)
+    relationship: Mapped[str] = mapped_column(String(40), index=True)
+    consent_status: Mapped[str] = mapped_column(String(20), default="pending")
+    source_reference: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class ArtisanStory(Base):
+    __tablename__ = "artisan_stories"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    artisan_id: Mapped[str] = mapped_column(ForeignKey("artisans.id"), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    story: Mapped[str] = mapped_column(Text)
+    challenges: Mapped[list] = mapped_column(JSON, default=list)
+    ngo_support: Mapped[str] = mapped_column(Text)
+    consent_status: Mapped[str] = mapped_column(String(20), default="pending")
+    sample: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ProductMedia(Base):
+    __tablename__ = "product_media"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id"), index=True)
+    media_type: Mapped[str] = mapped_column(String(20), default="image")
+    url: Mapped[str] = mapped_column(String(500))
+    alt_text: Mapped[str] = mapped_column(String(300))
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    consent_status: Mapped[str] = mapped_column(String(20), default="pending")
+    source: Mapped[str] = mapped_column(String(300), default="")
+
+
+class ArtisanLearningProgress(Base):
+    __tablename__ = "artisan_learning_progress"
+    __table_args__ = (UniqueConstraint("artisan_id", "module_key", name="uq_artisan_learning_module"),)
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    artisan_id: Mapped[str] = mapped_column(ForeignKey("artisans.id"), index=True)
+    module_key: Mapped[str] = mapped_column(String(80), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="NOT_STARTED")
+    progress_pct: Mapped[int] = mapped_column(Integer, default=0)
+    language: Mapped[str] = mapped_column(String(10), default="en")
+    updated_at: Mapped[str] = mapped_column(String(32), index=True)
+
+
+class DemandInsight(Base):
+    __tablename__ = "demand_insights"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    scope: Mapped[str] = mapped_column(String(30), index=True)
+    scope_id: Mapped[str] = mapped_column(String(40), index=True)
+    period: Mapped[str] = mapped_column(String(20))
+    dataset_size: Mapped[int] = mapped_column(Integer)
+    method: Mapped[str] = mapped_column(String(80))
+    confidence: Mapped[dict] = mapped_column(JSON)
+    insights: Mapped[dict] = mapped_column(JSON)
+    generated_at: Mapped[str] = mapped_column(String(32), index=True)
+    sample: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ProductSimilarityAlert(Base):
+    __tablename__ = "product_similarity_alerts"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id"), index=True)
+    candidate_product_id: Mapped[str] = mapped_column(ForeignKey("products.id"), index=True)
+    similarity_score: Mapped[Decimal] = mapped_column(Money)
+    reason: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(20), default="OPEN", index=True)
+    created_at: Mapped[str] = mapped_column(String(32), index=True)
+
+
+class CulturalKnowledgeSubmission(Base):
+    __tablename__ = "cultural_knowledge_submissions"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    submitter_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    reviewer_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    ngo_id: Mapped[str | None] = mapped_column(ForeignKey("ngos.id"), nullable=True, index=True)
+    craft_id: Mapped[str | None] = mapped_column(ForeignKey("crafts.id"), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    content: Mapped[str] = mapped_column(Text)
+    language: Mapped[str] = mapped_column(String(10), index=True)
+    region: Mapped[str] = mapped_column(String(120))
+    source_attribution: Mapped[str] = mapped_column(Text)
+    contributor_consent: Mapped[str] = mapped_column(String(20), default="pending")
+    status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
+    revision_history: Mapped[list] = mapped_column(JSON, default=list)
+    review_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(String(32), index=True)
+    updated_at: Mapped[str] = mapped_column(String(32), index=True)
+
+
+class AIApproval(Base):
+    __tablename__ = "ai_approvals"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    interaction_id: Mapped[str] = mapped_column(ForeignKey("ai_interactions.id"), index=True)
+    output_type: Mapped[str] = mapped_column(String(40), index=True)
+    submitter_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    reviewer_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    ngo_id: Mapped[str | None] = mapped_column(ForeignKey("ngos.id"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
+    review_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    submitted_at: Mapped[str] = mapped_column(String(32), index=True)
+    reviewed_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class ListingSubmission(Base):
+    __tablename__ = "listing_submissions"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    client_submission_id: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    artisan_id: Mapped[str] = mapped_column(ForeignKey("artisans.id"), index=True)
+    ngo_id: Mapped[str] = mapped_column(ForeignKey("ngos.id"), index=True)
+    submitter_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    reviewer_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    ai_interaction_id: Mapped[str | None] = mapped_column(ForeignKey("ai_interactions.id"), nullable=True)
+    images: Mapped[list] = mapped_column(JSON, default=list)
+    title: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text)
+    craft_id: Mapped[str] = mapped_column(ForeignKey("crafts.id"))
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    materials: Mapped[Decimal] = mapped_column(Money)
+    hours: Mapped[Decimal] = mapped_column(Money)
+    rate: Mapped[Decimal] = mapped_column(Money)
+    ngo_cost: Mapped[Decimal] = mapped_column(Money)
+    shipping: Mapped[Decimal] = mapped_column(Money)
+    listed_price: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
+    made_on: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
+    review_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    product_id: Mapped[str | None] = mapped_column(ForeignKey("products.id"), nullable=True)
+    created_at: Mapped[str] = mapped_column(String(32), index=True)
+    reviewed_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 # ---- append-only enforcement for the audit log --------------------------------
