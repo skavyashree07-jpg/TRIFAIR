@@ -12,13 +12,42 @@ from vault.router import router as vault_router
 
 from .config import get_settings
 from .db import SessionLocal, init_db
-from .models import Craft
+from .models import Craft, User
+from .security import hash_password
 from .routers import (
     admin, ai, artisan, auth, heritage, intelligence, ngo, offline,
     operations, orders, passport, price, public, verify, cultural,
 )
 
+def reset_demo_account_passwords_if_enabled() -> None:
+    """One-time password update for the three seeded demo accounts."""
+    if os.environ.get("TRIFAIR_RESET_DEMO_ACCOUNTS", "false").lower() != "true":
+        return
 
+    password = os.environ.get("TRIFAIR_DEMO_PASSWORD", "")
+    if len(password) < 12:
+        print("TRIFAIR password reset skipped: demo password must be at least 12 characters.")
+        return
+
+    usernames = ("admin", "ngo_one", "ngo_two")
+
+    with SessionLocal() as db:
+        updated = 0
+        missing = []
+
+        for username in usernames:
+            user = db.scalar(
+                select(User).where(User.username == username)
+            )
+            if user is None:
+                missing.append(username)
+                continue
+
+            user.password_hash = hash_password(password)
+            updated += 1
+
+        db.commit()
+        print(f"TRIFAIR demo password reset: updated {updated} accounts; missing: {missing}")
 def seed_demo_database_if_empty() -> None:
     """Seed synthetic demo rows only when the host explicitly enables it."""
     if os.environ.get("TRIFAIR_AUTO_SEED", "false").lower() != "true":
@@ -40,6 +69,7 @@ def seed_demo_database_if_empty() -> None:
 async def lifespan(_: FastAPI):
     init_db()
     seed_demo_database_if_empty()
+    reset_demo_account_passwords_if_enabled()
     yield
 
 
