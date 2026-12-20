@@ -13,7 +13,7 @@ from vault.router import router as vault_router
 from .config import get_settings
 from .db import SessionLocal, init_db
 from .models import Craft
-from .routers import admin, auth, ngo, orders, price, public, verify
+from .routers import admin, ai, artisan, auth, ngo, orders, price, public, verify
 
 
 def seed_demo_database_if_empty() -> None:
@@ -50,7 +50,18 @@ app.add_middleware(
     CORSMiddleware, allow_origins=get_settings().cors_origins, allow_methods=["GET", "POST", "PATCH"],
     allow_headers=["Authorization", "Content-Type", "X-Signature"],
 )
-for r in (public.router, price.router, verify.router, auth.router, orders.router, ngo.router, admin.router, vault_router):
+for r in (
+    public.router,
+    price.router,
+    verify.router,
+    auth.router,
+    orders.router,
+    ngo.router,
+    artisan.router,
+    admin.router,
+    ai.router,
+    vault_router,
+):
     app.include_router(r)
 
 

@@ -12,7 +12,7 @@ services:
       - key: PYTHON_VERSION
         value: 3.12.10
       - key: TRIFAIR_DB_URL
-        value: sqlite:///./trifair.db
+        sync: false
       - key: TRIFAIR_DATA_DIR
         value: ../data
       - key: TRIFAIR_AUTO_SEED

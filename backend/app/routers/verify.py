@@ -10,9 +10,38 @@ from ..config import get_settings
 from ..db import get_db
 from ..deps import limiter_dependency
 from ..models import NGO, Artisan, Product, ScanLog
+from ..pricing import calculate_price
 from ..ratelimit import SlidingWindowLimiter
+from ..relationships import ngo_can_manage_artisan
 
 router = APIRouter(prefix="/api", tags=["verify"])
+
+DEMO_STORY_METADATA = {
+    "demo_story_video:dokra": {
+        "video_id": "dokra",
+        "product_id": "prod_lakshmi_dokra_demo",
+        "artisan_id": "art_lakshmi_dokra_demo",
+        "craft_id": "craft_dokra",
+        "craft_name": "Dokra",
+        "origin": "Chhattisgarh",
+        "artisan_location": "Chhattisgarh",
+        "artisan_name": "Lakshmi Aunty",
+        "materials": ["Brass"],
+        "techniques": ["Traditional lost-wax casting"],
+    },
+    "demo_story_video:mysore-silk": {
+        "video_id": "mysore-silk",
+        "product_id": "prod_lakshmi_mysore_silk_demo",
+        "artisan_id": "art_lakshmi_mysore_silk_demo",
+        "craft_id": "craft_mysore_silk_demo",
+        "craft_name": "Mysore Silk",
+        "origin": "Mysuru, Karnataka",
+        "artisan_location": "Mysuru, Karnataka",
+        "artisan_name": "Lakshmi Devi",
+        "materials": ["Mysore silk", "Golden zari"],
+        "techniques": [],
+    },
+}
 
 _limiter: SlidingWindowLimiter | None = None
 
@@ -33,6 +62,68 @@ def _empty(state: str, message: str) -> dict:
     return {"state": state, "artisan": None, "village": None, "ngo": None, "verified_on": None, "labels": [], "message": message}
 
 
+def _demo_story_payload(product: Product, artisan: Artisan) -> dict | None:
+    if (
+        artisan.status != "ACTIVE"
+        or artisan.consent_status == "withdrawn"
+        or not product.sample
+        or not artisan.sample
+    ):
+        return None
+
+    metadata = next(
+        (
+            entry
+            for label, entry in DEMO_STORY_METADATA.items()
+            if label in product.labels
+            and product.id == entry["product_id"]
+            and artisan.id == entry["artisan_id"]
+            and product.craft_id == entry["craft_id"]
+            and artisan.craft_id == entry["craft_id"]
+            and artisan.display_name == entry["artisan_name"]
+        ),
+        None,
+    )
+    if metadata is None:
+        return None
+
+    calculation = calculate_price(
+        product.materials,
+        product.hours,
+        product.rate,
+        product.ngo_cost,
+        product.shipping,
+        product.platform_fee,
+    )
+    return {
+        "demo": True,
+        "video_id": metadata["video_id"],
+        "product": {
+            "title": product.title,
+            "description": product.description,
+            "image": product.images[0] if product.images else None,
+            "craft_name": metadata["craft_name"],
+            "origin": metadata["origin"],
+            "materials": metadata["materials"],
+            "techniques": metadata["techniques"],
+            "pricing_inputs": {
+                "materials": float(product.materials),
+                "hours": float(product.hours),
+                "rate": float(product.rate),
+                "ngo": float(product.ngo_cost),
+                "shipping": float(product.shipping),
+                "fee": float(product.platform_fee),
+            },
+            "calculation": calculation.as_json(),
+        },
+        "artisan": {
+            "name": artisan.display_name,
+            "location": metadata["artisan_location"],
+            "story": artisan.story,
+        },
+    }
+
+
 @router.get("/verify/{token}", dependencies=[Depends(limiter_dependency(get_verify_limiter, "verify"))])
 def verify(token: str, db: Session = Depends(get_db)):
     """Live lookup on every call, so revoking a product changes the result at once."""
@@ -47,13 +138,24 @@ def verify(token: str, db: Session = Depends(get_db)):
     db.commit()
 
     artisan = db.get(Artisan, product.artisan_id)
-    ngo = db.get(NGO, artisan.ngo_id) if artisan else None
-    consented = bool(artisan and ngo and artisan.consent_status == "consented" and ngo.consent_status == "consented")
+    owner_ngo_id = product.owner_ngo_id or (artisan.ngo_id if artisan else None)
+    ngo = db.get(NGO, owner_ngo_id) if owner_ngo_id else None
+    has_management_access = bool(
+        artisan and ngo and ngo_can_manage_artisan(db, ngo.id, artisan)
+    )
+    consented = bool(
+        artisan
+        and ngo
+        and has_management_access
+        and artisan.consent_status == "consented"
+        and ngo.consent_status == "consented"
+    )
 
     revoked = (
         product.status == "REVOKED"
         or (artisan is not None and artisan.status != "ACTIVE")
         or (ngo is not None and ngo.status in ("SUSPENDED", "REVOKED"))
+        or (product.owner_ngo_id is not None and not has_management_access)
     )
     if revoked:
         state = "REVOKED"
@@ -61,6 +163,16 @@ def verify(token: str, db: Session = Depends(get_db)):
         state = "PENDING"
     else:
         state = "VERIFIED"
+
+    if not revoked and artisan:
+        demo_story = _demo_story_payload(product, artisan)
+        if demo_story is not None:
+            out = _empty(
+                "PENDING",
+                "Fictional demo story. This artisan identity and product origin are not verified.",
+            )
+            out["demo_story"] = demo_story
+            return out
 
     if state == "PENDING":
         return _empty("PENDING", "This item has not finished verification yet.")

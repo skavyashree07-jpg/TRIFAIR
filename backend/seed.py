@@ -18,6 +18,7 @@ from app.config import get_settings
 from app.db import Base, SessionLocal, engine, init_db
 from app.models import (NGO, Artisan, Craft, Design, Licence, Order, PayoutLedger, Product, User)
 from app.pricing import calculate_price, q2
+from app.removal_targets import LAKSHMI_ARTISAN_IDS, LAKSHMI_PRODUCT_ID
 from app.security import hash_password
 
 
@@ -38,17 +39,38 @@ def seed(db, demo_password: str) -> dict:
     for rec in load("ngos.json"):
         db.add(NGO(**cols(NGO, rec)))
     db.flush()
+    retired_artisan_ids = set(LAKSHMI_ARTISAN_IDS)
     for rec in load("artisans.json"):
+        if rec.get("id") in retired_artisan_ids:
+            continue
         db.add(Artisan(**cols(Artisan, rec)))
     db.flush()
-    for rec in load("products.json"):
+    product_records = load("products.json")
+    retired_product_ids = {
+        rec.get("id")
+        for rec in product_records
+        if rec.get("id") == LAKSHMI_PRODUCT_ID
+        or rec.get("artisan_id") in retired_artisan_ids
+    }
+    retired_product_ids.add(LAKSHMI_PRODUCT_ID)
+    for rec in product_records:
+        if rec.get("id") in retired_product_ids:
+            continue
         rec = dict(rec)
         if not qr.has_valid_signature(rec.get("qr_token", ""), s.qr_secret):
             rec["qr_token"] = qr.generate_token(s.qr_secret)  # never trust placeholder tokens
         db.add(Product(**cols(Product, rec)))
     db.flush()
     shares: dict[str, Decimal] = {}
-    for rec in load("orders.json"):
+    order_records = load("orders.json")
+    retired_order_ids = {
+        rec.get("id")
+        for rec in order_records
+        if rec.get("product_id") in retired_product_ids
+    }
+    for rec in order_records:
+        if rec.get("product_id") in retired_product_ids:
+            continue
         p = db.get(Product, rec["product_id"])
         res = calculate_price(p.materials, p.hours, p.rate, p.ngo_cost, p.shipping, p.platform_fee)
         qty = rec.get("quantity", 1)
@@ -57,6 +79,8 @@ def seed(db, demo_password: str) -> dict:
         db.add(Order(**cols(Order, rec)))
     db.flush()
     for rec in load("payouts.json"):
+        if rec.get("artisan_id") in retired_artisan_ids or rec.get("order_id") in retired_order_ids:
+            continue
         art = db.get(Artisan, rec["artisan_id"])
         rec = {**rec, "ngo_id": art.ngo_id, "kind": "SALE", "amount": rec.get("amount", shares.get(rec.get("order_id"), 0))}
         db.add(PayoutLedger(**cols(PayoutLedger, rec)))

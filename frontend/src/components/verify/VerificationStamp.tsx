@@ -15,10 +15,11 @@ import type { VerifyResult, VerifyState } from "@/types";
 export interface VerificationStampProps {
   result: VerifyResult;
   token: string;
+  craftName?: string | null;
   className?: string;
 }
 
-export function VerificationStamp({ result, token, className = "" }: VerificationStampProps) {
+export function VerificationStamp({ result, token, craftName, className = "" }: VerificationStampProps) {
   const { t } = useTranslation();
   const { state, artisan, village, ngo, verified_on, labels } = result;
 
@@ -70,7 +71,7 @@ export function VerificationStamp({ result, token, className = "" }: Verificatio
   const config = stampConfigs[state] ?? stampConfigs.NOT_FOUND;
   const Icon = config.icon;
   const stampTitle = t(config.titleKey);
-  const oneLineExplanation = t(config.descKey);
+  const oneLineExplanation = result.message || t(config.descKey);
 
   return (
     <div
@@ -114,8 +115,17 @@ export function VerificationStamp({ result, token, className = "" }: Verificatio
       </div>
 
       {/* Provenance Record Details (shown when verified/artisan data exists) */}
-      {(artisan || village || ngo || verified_on || (labels && labels.length > 0)) && (
+      {(craftName || artisan || village || ngo || verified_on || (labels && labels.length > 0)) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+          {craftName && (
+            <div className="flex items-start gap-3 p-3.5 rounded-lg border border-border/80 bg-background/50">
+              <Tag className="size-5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <span className="text-xs text-muted-foreground block font-medium">Craft</span>
+                <span className="font-semibold text-foreground text-sm sm:text-base">{craftName}</span>
+              </div>
+            </div>
+          )}
           {artisan && (
             <div className="flex items-start gap-3 p-3.5 rounded-lg border border-border/80 bg-background/50">
               <CheckCircle2 className="size-5 text-primary shrink-0 mt-0.5" aria-hidden="true" />

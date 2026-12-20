@@ -28,6 +28,8 @@ class Settings:
     qr_secret: str
     jwt_secret: str
     payment_secret: str
+    gemini_api_key: str | None
+    gemini_model: str
     db_url: str
     data_dir: Path
     platform_fee_pct: float
@@ -44,6 +46,8 @@ def get_settings() -> Settings:
         qr_secret=_secret("TRIFAIR_QR_SECRET"),
         jwt_secret=_secret("TRIFAIR_JWT_SECRET"),
         payment_secret=_secret("TRIFAIR_PAYMENT_SECRET"),
+        gemini_api_key=os.environ.get("GEMINI_API_KEY") or None,
+        gemini_model=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
         db_url=os.environ.get("TRIFAIR_DB_URL", "sqlite:///./trifair.db"),
         data_dir=Path(os.environ.get("TRIFAIR_DATA_DIR", "../data")),
         platform_fee_pct=float(os.environ.get("TRIFAIR_PLATFORM_FEE_PCT", "5")),

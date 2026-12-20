@@ -1,98 +1,215 @@
 from __future__ import annotations
 
 import re
-from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
-from sqlalchemy import select
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from .. import audit, qr
+from .. import audit
 from ..config import get_settings
 from ..db import get_db
 from ..deps import new_id, require_ngo
 from ..models import Artisan, Craft, Order, PayoutLedger, Product, User
-from ..pricing import PricingError, calculate_price, check_listing, platform_fee_for
+from ..pricing import PricingError, calculate_price, check_listing, platform_fee_for, to_decimal
+from ..product_creation import ProductDetailsIn, create_product_record, validate_product_images
+from ..relationships import (
+    ngo_artisan_access,
+    ngo_can_manage_artisan,
+    ngo_has_artisan_relationship,
+    ngo_product_access,
+)
 from ..serializers import artisan_out, order_out_staff, payout_out, product_out
 
 router = APIRouter(prefix="/api/ngo", tags=["ngo"])
 
 _REF = re.compile(r"^[A-Za-z0-9/_-]{4,40}$")
-
-
 class ArtisanIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     display_name: str = Field(min_length=1, max_length=120)  # a display name or alias only
     village: str = Field(min_length=1, max_length=120)  # village name only, never precise location
     craft_id: str
     story: str = Field(default="", max_length=4000)
-    consent_status: str = "pending"
     endorsed_by: str | None = Field(default=None, max_length=160)
 
 
 @router.post("/artisans", status_code=201)
 def create_artisan(body: ArtisanIn, user: User = Depends(require_ngo), db: Session = Depends(get_db)):
-    if body.consent_status not in ("pending", "consented", "withdrawn"):
-        raise HTTPException(422, "consent_status must be pending, consented or withdrawn")
     if not db.get(Craft, body.craft_id):
         raise HTTPException(422, "Unknown craft_id")
-    a = Artisan(id=new_id("art"), ngo_id=user.ngo_id, status="ACTIVE", sample=False, **body.model_dump())
+    a = Artisan(
+        id=new_id("art"), ngo_id=user.ngo_id, status="ACTIVE", sample=False,
+        consent_status="pending", **body.model_dump(),
+    )
     db.add(a)
-    audit.append(db, user.username, "ngo", "artisan_created", "artisan", a.id, {"consent_status": a.consent_status})
+    audit.append(db, user.username, "ngo", "artisan_created", "artisan", a.id, {"consent_status": "pending"})
     db.commit()
     return artisan_out(a)
 
 
 @router.get("/artisans")
 def my_artisans(user: User = Depends(require_ngo), db: Session = Depends(get_db)):
-    return [artisan_out(a) for a in db.scalars(select(Artisan).where(Artisan.ngo_id == user.ngo_id))]
+    return [
+        artisan_out(artisan)
+        for artisan in db.scalars(
+            select(Artisan)
+            .where(ngo_artisan_access(user.ngo_id))
+            .order_by(Artisan.display_name, Artisan.id)
+        )
+    ]
 
 
-class ProductIn(BaseModel):
+class ProductIn(ProductDetailsIn):
     artisan_id: str
     craft_id: str
-    title: str = Field(min_length=1, max_length=160)
-    description: str = Field(default="", max_length=4000)
-    images: list[str] = Field(default_factory=list, max_length=12)
-    materials: float = Field(ge=0)
-    hours: float = Field(ge=0)
-    rate: float = Field(ge=0)
-    ngo_cost: float = Field(ge=0)
-    shipping: float = Field(ge=0)
-    listed_price: float | None = Field(default=None, ge=0)  # only for a below-minimum request
 
 
 @router.post("/products", status_code=201)
 def create_product(body: ProductIn, user: User = Depends(require_ngo), db: Session = Depends(get_db)):
     artisan = db.get(Artisan, body.artisan_id)
-    if not artisan or artisan.ngo_id != user.ngo_id:
+    if (
+        not artisan
+        or artisan.archived_at is not None
+        or not ngo_has_artisan_relationship(db, user.ngo_id, artisan)
+    ):
         raise HTTPException(404, "Artisan not found")
+    if artisan.status != "ACTIVE":
+        raise HTTPException(409, "Artisan profile is not active")
     if not db.get(Craft, body.craft_id):
         raise HTTPException(422, "Unknown craft_id")
-    try:
-        labour = calculate_price(body.materials, body.hours, body.rate, 0, 0, 0)
-        fee = platform_fee_for(labour.artisan_share, body.ngo_cost, body.shipping, get_settings().platform_fee_pct)  # server decides the fee
-        res = calculate_price(body.materials, body.hours, body.rate, body.ngo_cost, body.shipping, fee)
-        check = check_listing(res, body.listed_price)
-    except PricingError as e:
-        raise HTTPException(422, str(e)) from None
-    p = Product(
-        id=new_id("prod"), artisan_id=artisan.id, craft_id=body.craft_id, title=body.title,
-        description=body.description, images=body.images, materials=res.materials, hours=body.hours,
-        rate=body.rate, ngo_cost=res.ngo, shipping=res.shipping, platform_fee=res.fee,
-        listed_price=check.effective_price if check.below_minimum else None,
-        price_review="PENDING" if check.below_minimum else "NONE",
-        qr_token=qr.generate_token(get_settings().qr_secret), status="PENDING", labels=[], sample=False,
+    return create_product_record(
+        artisan,
+        body.craft_id,
+        body,
+        user.username,
+        "ngo",
+        db,
+        owner_ngo_id=user.ngo_id,
     )
-    db.add(p)
-    audit.append(db, user.username, "ngo", "product_created", "product", p.id,
-                 {"below_minimum": check.below_minimum, "total": str(res.total)})
+
+
+class ProductPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=4000)
+    images: list[str] | None = Field(default=None, max_length=12)
+    materials: float | None = Field(default=None, ge=0)
+    hours: float | None = Field(default=None, ge=0)
+    rate: float | None = Field(default=None, ge=0)
+    ngo_cost: float | None = Field(default=None, ge=0)
+    shipping: float | None = Field(default=None, ge=0)
+    listed_price: float | None = Field(default=None, ge=0)
+
+    @field_validator("title", "description", "images", "materials", "hours", "rate", "ngo_cost", "shipping")
+    @classmethod
+    def reject_null_values(cls, value):
+        if value is None:
+            raise ValueError("This field cannot be null")
+        return value
+
+    @field_validator("title")
+    @classmethod
+    def title_must_not_be_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("title must not be blank")
+        return value
+
+    @field_validator("images")
+    @classmethod
+    def validate_images(cls, images: list[str] | None) -> list[str] | None:
+        return validate_product_images(images) if images is not None else images
+
+
+@router.patch("/products/{product_id}")
+def update_product(
+    product_id: str,
+    body: ProductPatch,
+    user: User = Depends(require_ngo),
+    db: Session = Depends(get_db),
+):
+    product = db.scalar(_my_products_query(user.ngo_id).where(Product.id == product_id))
+    if product is None:
+        raise HTTPException(404, "Product not found")
+    if product.status == "REVOKED":
+        raise HTTPException(409, "Revoked products cannot be edited")
+
+    changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        return product_out(product, include_internal=True)
+
+    changed_fields = [
+        name for name, value in changes.items()
+        if getattr(product, name) != value
+    ]
+    if not changed_fields:
+        return product_out(product, include_internal=True)
+
+    pricing_fields = {"materials", "hours", "rate", "ngo_cost", "shipping", "listed_price"}
+    price_changed = bool(pricing_fields.intersection(changed_fields))
+    for name in changed_fields:
+        if name not in pricing_fields:
+            setattr(product, name, changes[name])
+
+    if price_changed:
+        materials = changes.get("materials", product.materials)
+        hours = changes.get("hours", product.hours)
+        rate = changes.get("rate", product.rate)
+        ngo_cost = changes.get("ngo_cost", product.ngo_cost)
+        shipping = changes.get("shipping", product.shipping)
+        listed_price = changes.get(
+            "listed_price",
+            float(product.listed_price) if product.listed_price is not None else None,
+        )
+        try:
+            labour = calculate_price(materials, hours, rate, 0, 0, 0)
+            fee = platform_fee_for(
+                labour.artisan_share,
+                ngo_cost,
+                shipping,
+                get_settings().platform_fee_pct,
+            )
+            result = calculate_price(materials, hours, rate, ngo_cost, shipping, fee)
+            listing = check_listing(result, listed_price)
+        except PricingError as exc:
+            raise HTTPException(422, str(exc)) from None
+        product.materials = result.materials
+        product.hours = to_decimal(hours, "hours")
+        product.rate = to_decimal(rate, "rate")
+        product.ngo_cost = result.ngo
+        product.shipping = result.shipping
+        product.platform_fee = result.fee
+        product.listed_price = listing.effective_price if listing.below_minimum else None
+        product.price_review = "PENDING" if listing.below_minimum else "NONE"
+        product.price_reason = None
+
+    was_verified = product.status == "VERIFIED"
+    product.status = "PENDING"
+    product.verified_by = None
+    product.verified_on = None
+    product.labels = [label for label in product.labels if label != "NGO-verified"]
+    audit.append(
+        db,
+        user.username,
+        "ngo",
+        "product_updated",
+        "product",
+        product.id,
+        {"updated_fields": changed_fields, "verification_reset": was_verified},
+    )
     db.commit()
-    return product_out(p, include_internal=True)
+    return product_out(product, include_internal=True)
 
 
 def _my_products_query(ngo_id: str):
-    return select(Product).join(Artisan, Product.artisan_id == Artisan.id).where(Artisan.ngo_id == ngo_id)
+    return (
+        select(Product)
+        .join(Artisan, Product.artisan_id == Artisan.id)
+        .where(ngo_product_access(ngo_id))
+    )
 
 
 @router.get("/products")
@@ -103,14 +220,24 @@ def my_products(user: User = Depends(require_ngo), db: Session = Depends(get_db)
 @router.get("/orders")
 def my_orders(user: User = Depends(require_ngo), db: Session = Depends(get_db)):
     q = (select(Order).join(Product, Order.product_id == Product.id)
-         .join(Artisan, Product.artisan_id == Artisan.id).where(Artisan.ngo_id == user.ngo_id)
+         .join(Artisan, Product.artisan_id == Artisan.id)
+         .where(ngo_product_access(user.ngo_id))
          .order_by(Order.created_at.desc()))
     return [order_out_staff(o) for o in db.scalars(q)]
 
 
 @router.get("/payouts")
 def my_payouts(user: User = Depends(require_ngo), db: Session = Depends(get_db)):
-    return [payout_out(p) for p in db.scalars(select(PayoutLedger).where(PayoutLedger.ngo_id == user.ngo_id).order_by(PayoutLedger.id))]
+    rows = db.scalars(
+        select(PayoutLedger)
+        .outerjoin(Artisan, PayoutLedger.artisan_id == Artisan.id)
+        .where(
+            PayoutLedger.ngo_id == user.ngo_id,
+            or_(PayoutLedger.artisan_id.is_(None), ngo_artisan_access(user.ngo_id)),
+        )
+        .order_by(PayoutLedger.id)
+    )
+    return [payout_out(payout) for payout in rows]
 
 
 class PayoutPatch(BaseModel):
@@ -124,7 +251,12 @@ _NEXT = {"PENDING": "READY", "READY": "PAID"}
 @router.patch("/payouts/{payout_id}")
 def update_payout(payout_id: str, body: PayoutPatch, user: User = Depends(require_ngo), db: Session = Depends(get_db)):
     led = db.get(PayoutLedger, payout_id)
-    if not led or led.ngo_id != user.ngo_id:
+    artisan = db.get(Artisan, led.artisan_id) if led and led.artisan_id else None
+    if (
+        not led
+        or led.ngo_id != user.ngo_id
+        or (led.artisan_id is not None and (artisan is None or not ngo_can_manage_artisan(db, user.ngo_id, artisan)))
+    ):
         raise HTTPException(404, "Payout not found")
     if body.status not in ("PENDING", "READY", "PAID"):
         raise HTTPException(422, "status must be PENDING, READY or PAID")

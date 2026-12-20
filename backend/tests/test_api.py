@@ -2,25 +2,13 @@
 import hashlib
 import hmac
 import json
+from decimal import Decimal
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 
 PW = "demo-pass-123"
-
-
-@pytest.fixture(scope="session")
-def client():
-    from app.db import SessionLocal
-    from app.main import app
-    import seed
-
-    with TestClient(app) as c:  # runs startup, creating tables
-        with SessionLocal() as db:
-            seed.seed(db, PW)
-        yield c
-
 
 @pytest.fixture(autouse=True)
 def _reset_limiters():
@@ -42,20 +30,705 @@ def token_of(product_id):
         return db.get(Product, product_id).qr_token
 
 
-def new_verified_product(client, price_extra=None):
-    """Create artisan + product as ngo_one, approve as admin. Returns (product_id, token)."""
+def connect_artisan_account(client, artisan_id):
+    username = f"artisan_{artisan_id}"
+    registration = client.post(
+        "/api/auth/artisan/register",
+        json={
+            "username": username,
+            "password": PW,
+            "existing_artisan_id": artisan_id,
+        },
+    )
+    assert registration.status_code == 201, registration.text
+    admin = login(client, "admin")
+    account = next(
+        row
+        for row in client.get("/api/admin/queue", headers=admin).json()["artisan_accounts"]
+        if row["username"] == username
+    )
+    approval = client.post(
+        f"/api/admin/approve/{account['id']}",
+        headers=admin,
+        json={"type": "artisan_account"},
+    )
+    assert approval.status_code == 200, approval.text
+    return username, login(client, username)
+
+
+def create_independent_artisan(client, username):
+    registration = client.post(
+        "/api/auth/artisan/register",
+        json={
+            "username": username,
+            "password": PW,
+            "display_name": "Independent Relationship Test Artisan",
+            "village": "Sample Village",
+            "craft_id": "craft_warli",
+        },
+    )
+    assert registration.status_code == 201, registration.text
+    admin = login(client, "admin")
+    account = next(
+        row
+        for row in client.get("/api/admin/queue", headers=admin).json()["artisan_accounts"]
+        if row["username"] == username
+    )
+    approved = client.post(
+        f"/api/admin/approve/{account['id']}",
+        headers=admin,
+        json={"type": "artisan_account"},
+    )
+    assert approved.status_code == 200, approved.text
+    return account["artisan_id"], login(client, username), admin
+
+
+def new_verified_product(client, price_extra=None, connect_artisan=True):
+    """Create an artisan who explicitly consents, then create a pending product."""
     ngo, admin = login(client, "ngo_one"), login(client, "admin")
     a = client.post("/api/ngo/artisans", headers=ngo, json={
         "display_name": "Sample Test Artisan", "village": "Sample Village", "craft_id": "craft_warli",
-        "story": "Invented.", "consent_status": "consented"}).json()
+        "story": "Invented."})
+    assert a.status_code == 201, a.text
+    if connect_artisan:
+        _, artisan_headers = connect_artisan_account(client, a.json()["id"])
+        consent = client.post(
+            "/api/artisan/consent",
+            headers=artisan_headers,
+            json={"decision": "accept"},
+        )
+        assert consent.status_code == 200, consent.text
     p = client.post("/api/ngo/products", headers=ngo, json={
-        "artisan_id": a["id"], "craft_id": "craft_warli", "title": "Sample test product",
+        "artisan_id": a.json()["id"], "craft_id": "craft_warli", "title": "Sample test product",
         "materials": 100, "hours": 1, "rate": 100, "ngo_cost": 10, "shipping": 10, **(price_extra or {})})
     assert p.status_code == 201, p.text
     return p.json(), ngo, admin
 
 
 CHECK = {"craft_claim": True, "evidence": True, "price": True, "consent": True}
+
+
+def test_artisan_consent_persists_and_withdrawal_updates_public_catalog_and_qr(client):
+    product, ngo, admin = new_verified_product(client)
+    artisan_headers = login(client, f"artisan_{product['artisan_id']}")
+
+    saved = client.get("/api/artisan/consent", headers=artisan_headers)
+    assert saved.status_code == 200
+    assert saved.json()["consent_status"] == "consented"
+    accepted_at = saved.json()["consent_updated_at"]
+    assert accepted_at
+    assert client.post(
+        "/api/artisan/consent",
+        headers=artisan_headers,
+        json={"decision": "accept"},
+    ).json()["consent_updated_at"] == accepted_at
+
+    approved = client.post(
+        f"/api/admin/approve/{product['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert approved.status_code == 200, approved.text
+    assert client.get(f"/api/products/{product['id']}").status_code == 200
+    assert client.get(f"/api/verify/{product['qr_token']}").json()["state"] == "VERIFIED"
+
+    withdrawn = client.post(
+        "/api/artisan/consent",
+        headers=artisan_headers,
+        json={"decision": "withdraw"},
+    )
+    assert withdrawn.status_code == 200
+    assert withdrawn.json()["consent_status"] == "withdrawn"
+    assert withdrawn.json()["consent_updated_at"]
+    assert client.get(f"/api/products/{product['id']}").status_code == 404
+    verification = client.get(f"/api/verify/{product['qr_token']}").json()
+    assert verification["state"] == "PENDING"
+    assert verification["artisan"] is None
+
+    audit_actions = [
+        row["action"]
+        for row in client.get("/api/admin/audit?limit=1000", headers=admin).json()
+        if row["target_id"] == product["artisan_id"]
+    ]
+    assert "artisan_consent_accepted" in audit_actions
+    assert "artisan_consent_withdrawn" in audit_actions
+    assert client.get("/api/admin/audit/verify", headers=admin).json()["ok"] is True
+
+
+def test_declined_consent_is_audited_and_blocks_product_approval(client):
+    ngo = login(client, "ngo_one")
+    admin = login(client, "admin")
+    spoofed = client.post(
+        "/api/ngo/artisans",
+        headers=ngo,
+        json={
+            "display_name": "Consent Test Artisan",
+            "village": "Sample Village",
+            "craft_id": "craft_warli",
+            "consent_status": "consented",
+        },
+    )
+    assert spoofed.status_code == 422
+
+    artisan = client.post(
+        "/api/ngo/artisans",
+        headers=ngo,
+        json={
+            "display_name": "Consent Test Artisan",
+            "village": "Sample Village",
+            "craft_id": "craft_warli",
+        },
+    )
+    assert artisan.status_code == 201
+    assert artisan.json()["consent_status"] == "pending"
+    _, artisan_headers = connect_artisan_account(client, artisan.json()["id"])
+    assert client.get("/api/artisan/consent", headers=artisan_headers).json() == {
+        "consent_status": "pending",
+        "consent_updated_at": None,
+    }
+
+    product = client.post(
+        "/api/ngo/products",
+        headers=ngo,
+        json={
+            "artisan_id": artisan.json()["id"],
+            "craft_id": "craft_warli",
+            "title": "Product awaiting consent",
+            "materials": 100,
+            "hours": 1,
+            "rate": 100,
+            "ngo_cost": 10,
+            "shipping": 10,
+        },
+    )
+    assert product.status_code == 201, product.text
+    pending_approval = client.post(
+        f"/api/admin/approve/{product.json()['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert pending_approval.status_code == 422
+    assert pending_approval.json()["detail"] == "Artisan consent is not recorded as consented"
+    declined = client.post(
+        "/api/artisan/consent",
+        headers=artisan_headers,
+        json={"decision": "decline"},
+    )
+    assert declined.status_code == 200
+    assert declined.json()["consent_status"] == "declined"
+    assert declined.json()["consent_updated_at"]
+    approval = client.post(
+        f"/api/admin/approve/{product.json()['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert approval.status_code == 422
+    assert approval.json()["detail"] == "Artisan consent is not recorded as consented"
+    assert client.get(f"/api/products/{product.json()['id']}").status_code == 404
+    assert client.get(f"/api/verify/{product.json()['qr_token']}").json()["state"] == "PENDING"
+
+    actions = [
+        row["action"]
+        for row in client.get("/api/admin/audit?limit=1000", headers=admin).json()
+        if row["target_id"] == artisan.json()["id"]
+    ]
+    assert "artisan_consent_declined" in actions
+
+
+def test_artisan_consent_endpoints_require_the_linked_artisan_account(client):
+    product, ngo, admin = new_verified_product(client)
+    url = "/api/artisan/consent"
+    body = {"decision": "withdraw"}
+    assert client.get(url).status_code == 401
+    assert client.post(url, json=body).status_code == 401
+    assert client.get(url, headers=ngo).status_code == 403
+    assert client.post(url, headers=admin, json=body).status_code == 403
+
+    artisan_headers = login(client, f"artisan_{product['artisan_id']}")
+    assert client.post(url, headers=artisan_headers, json={"decision": "invalid"}).status_code == 422
+    assert client.post(url, headers=artisan_headers, json={"decision": "withdraw"}).status_code == 200
+    assert client.post(url, headers=artisan_headers, json={"decision": "withdraw"}).status_code == 409
+
+
+def test_admin_queue_shows_the_actual_link_for_active_accounts(client):
+    product, _, admin = new_verified_product(client)
+    queue = client.get("/api/admin/queue", headers=admin).json()
+    account = next(
+        row
+        for row in queue["artisan_accounts"]
+        if row["username"] == f"artisan_{product['artisan_id']}"
+    )
+    assert account["status"] == "ACTIVE"
+    assert account["artisan_id"] == product["artisan_id"]
+    assert account["consent_status"] == "consented"
+    assert account["consent_updated_at"]
+
+
+def test_product_approval_checks_its_own_profile_not_another_account_profile(client):
+    product_a, ngo, admin = new_verified_product(client)
+    username = f"artisan_{product_a['artisan_id']}"
+    artisan_headers = login(client, username)
+    profile_a = client.get("/api/artisan/me", headers=artisan_headers).json()
+    assert profile_a["id"] == product_a["artisan_id"]
+    assert client.get("/api/artisan/consent", headers=artisan_headers).json()[
+        "consent_status"
+    ] == "consented"
+
+    profile_b = client.post(
+        "/api/ngo/artisans",
+        headers=ngo,
+        json={
+            "display_name": "Separate Artisan Profile",
+            "village": "Sample Village",
+            "craft_id": "craft_warli",
+        },
+    )
+    assert profile_b.status_code == 201
+    product_b = client.post(
+        "/api/ngo/products",
+        headers=ngo,
+        json={
+            "artisan_id": profile_b.json()["id"],
+            "craft_id": "craft_warli",
+            "title": "Product owned by another profile",
+            "materials": 100,
+            "hours": 1,
+            "rate": 100,
+            "ngo_cost": 10,
+            "shipping": 10,
+        },
+    )
+    assert product_b.status_code == 201, product_b.text
+    queue = client.get("/api/admin/queue", headers=admin).json()
+    account = next(row for row in queue["artisan_accounts"] if row["username"] == username)
+    assert account["artisan_id"] == profile_a["id"]
+    assert account["consent_status"] == "consented"
+
+    approval = client.post(
+        f"/api/admin/approve/{product_b.json()['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert approval.status_code == 422
+    assert approval.json()["detail"] == "Artisan consent is not recorded as consented"
+    assert client.get("/api/artisan/consent", headers=artisan_headers).json()[
+        "consent_status"
+    ] == "consented"
+
+
+def test_ngo_product_creation_uses_exact_selected_profile_and_isolates_consent(client):
+    from app.db import SessionLocal
+    from app.models import Artisan, Product
+
+    ngo = login(client, "ngo_one")
+    admin = login(client, "admin")
+    profile_without_consent = client.post(
+        "/api/ngo/artisans",
+        headers=ngo,
+        json={
+            "display_name": "Lakshmi Devi",
+            "village": "Sample Village",
+            "craft_id": "craft_warli",
+        },
+    )
+    selected_profile = client.post(
+        "/api/ngo/artisans",
+        headers=ngo,
+        json={
+            "display_name": "Lakshmi Devi",
+            "village": "Sample Village",
+            "craft_id": "craft_warli",
+        },
+    )
+    assert profile_without_consent.status_code == selected_profile.status_code == 201
+    assert profile_without_consent.json()["id"] != selected_profile.json()["id"]
+
+    _, artisan_headers = connect_artisan_account(client, selected_profile.json()["id"])
+    decision = client.post(
+        "/api/artisan/consent",
+        headers=artisan_headers,
+        json={"decision": "accept"},
+    )
+    assert decision.status_code == 200
+
+    def create_product(artisan_id):
+        return client.post(
+            "/api/ngo/products",
+            headers=ngo,
+            json={
+                "artisan_id": artisan_id,
+                "craft_id": "craft_warli",
+                "title": "Mysore Silk ownership regression",
+                "materials": 100,
+                "hours": 1,
+                "rate": 100,
+                "ngo_cost": 10,
+                "shipping": 10,
+            },
+        )
+
+    selected_product = create_product(selected_profile.json()["id"])
+    other_product = create_product(profile_without_consent.json()["id"])
+    assert selected_product.status_code == other_product.status_code == 201
+    assert selected_product.json()["artisan_id"] == selected_profile.json()["id"]
+    assert other_product.json()["artisan_id"] == profile_without_consent.json()["id"]
+    with SessionLocal() as db:
+        assert db.get(Product, selected_product.json()["id"]).artisan_id == selected_profile.json()["id"]
+        assert db.get(Artisan, profile_without_consent.json()["id"]).consent_status == "pending"
+
+    approved = client.post(
+        f"/api/admin/approve/{selected_product.json()['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert approved.status_code == 200, approved.text
+    blocked = client.post(
+        f"/api/admin/approve/{other_product.json()['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert blocked.status_code == 422
+    assert blocked.json()["detail"] == "Artisan consent is not recorded as consented"
+
+    with SessionLocal() as db:
+        artisan = db.get(Artisan, selected_profile.json()["id"])
+        artisan.status = "SUSPENDED"
+        db.commit()
+    inactive_product = create_product(selected_profile.json()["id"])
+    assert inactive_product.status_code == 409
+    assert inactive_product.json()["detail"] == "Artisan profile is not active"
+
+
+def test_admin_reconciliation_requires_explicit_confirmation_and_preserves_target_consent(client):
+    from app.db import SessionLocal
+    from app.models import Artisan
+
+    product_a, ngo, admin = new_verified_product(client)
+    artisan_headers = login(client, f"artisan_{product_a['artisan_id']}")
+    target_profile = client.post(
+        "/api/ngo/artisans",
+        headers=ngo,
+        json={
+            "display_name": "Manually Confirmed Artisan",
+            "village": "Sample Village",
+            "craft_id": "craft_warli",
+        },
+    ).json()
+    created_product = client.post(
+        "/api/ngo/products",
+        headers=ngo,
+        json={
+            "artisan_id": target_profile["id"],
+            "craft_id": "craft_warli",
+            "title": "Awaiting consent after reconciliation",
+            "materials": 100,
+            "hours": 1,
+            "rate": 100,
+            "ngo_cost": 10,
+            "shipping": 10,
+        },
+    )
+    assert created_product.status_code == 201, created_product.text
+
+    account = next(
+        row
+        for row in client.get("/api/admin/queue", headers=admin).json()["artisan_accounts"]
+        if row["artisan_id"] == product_a["artisan_id"]
+    )
+    link_url = f"/api/admin/artisan-accounts/{account['id']}/link"
+    link_body = {
+        "artisan_id": target_profile["id"],
+        "expected_artisan_id": product_a["artisan_id"],
+        "artisan_confirmed": True,
+        "reason": "Artisan confirmed this exact profile ID with the admin.",
+    }
+    assert client.post(link_url, headers=login(client, "ngo_one"), json=link_body).status_code == 403
+    assert client.post(
+        link_url,
+        headers=admin,
+        json={**link_body, "artisan_confirmed": False},
+    ).status_code == 422
+    stale_link = client.post(
+        link_url,
+        headers=admin,
+        json={**link_body, "expected_artisan_id": "art_stale_link"},
+    )
+    assert stale_link.status_code == 409
+
+    reconciled = client.post(link_url, headers=admin, json=link_body)
+    assert reconciled.status_code == 200
+    assert reconciled.json()["artisan_id"] == target_profile["id"]
+    assert client.get("/api/artisan/me", headers=artisan_headers).json()["id"] == target_profile["id"]
+    assert client.get("/api/artisan/consent", headers=artisan_headers).json() == {
+        "consent_status": "pending",
+        "consent_updated_at": None,
+    }
+    blocked = client.post(
+        f"/api/admin/approve/{created_product.json()['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert blocked.status_code == 422
+    assert blocked.json()["detail"] == "Artisan consent is not recorded as consented"
+
+    with SessionLocal() as db:
+        old_profile = db.get(Artisan, product_a["artisan_id"])
+        new_profile = db.get(Artisan, target_profile["id"])
+        assert old_profile.consent_status == "consented"
+        assert new_profile.consent_status == "pending"
+    audit_rows = client.get("/api/admin/audit?limit=1000", headers=admin).json()
+    entry = next(row for row in audit_rows if row["action"] == "artisan_account_relinked")
+    assert account["id"] == entry["target_id"]
+    assert client.get("/api/admin/audit/verify", headers=admin).json()["ok"] is True
+
+
+def test_independent_artisan_grant_controls_ngo_product_access_and_public_visibility(client):
+    artisan_id, artisan_headers, admin = create_independent_artisan(
+        client, "relationship_artisan"
+    )
+    ngo = login(client, "ngo_one")
+    other_ngo = login(client, "ngo_two")
+
+    profile = client.get("/api/artisan/me", headers=artisan_headers)
+    assert profile.status_code == 200
+    assert profile.json()["id"] == artisan_id
+    assert profile.json()["ngo_id"] is None
+    assert client.get("/api/artisan/eligible-ngos", headers=artisan_headers).status_code == 200
+    assert client.get("/api/artisan/ngo-relationships", headers=ngo).status_code == 403
+    assert client.post(
+        "/api/artisan/ngo-relationships",
+        headers=ngo,
+        json={"ngo_id": "ngo_s1", "decision": "grant"},
+    ).status_code == 403
+
+    grant = client.post(
+        "/api/artisan/ngo-relationships",
+        headers=artisan_headers,
+        json={"ngo_id": "ngo_s1", "decision": "grant"},
+    )
+    assert grant.status_code == 200, grant.text
+    assert grant.json()["status"] == "ACTIVE"
+
+    product = client.post(
+        "/api/ngo/products",
+        headers=ngo,
+        json={
+            "artisan_id": artisan_id,
+            "craft_id": "craft_warli",
+            "title": "Granted NGO management test",
+            "materials": 100,
+            "hours": 1,
+            "rate": 100,
+            "ngo_cost": 10,
+            "shipping": 10,
+        },
+    )
+    assert product.status_code == 201, product.text
+    assert product.json()["artisan_id"] == artisan_id
+    from app.db import SessionLocal
+    from app.models import Product
+    with SessionLocal() as db:
+        assert db.get(Product, product.json()["id"]).owner_ngo_id == "ngo_s1"
+    assert client.post(
+        "/api/ngo/products",
+        headers=other_ngo,
+        json={
+            "artisan_id": artisan_id,
+            "craft_id": "craft_warli",
+            "title": "Unauthorized NGO product",
+            "materials": 100,
+            "hours": 1,
+            "rate": 100,
+            "ngo_cost": 10,
+            "shipping": 10,
+        },
+    ).status_code == 404
+
+    blocked = client.post(
+        f"/api/admin/approve/{product.json()['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert blocked.status_code == 422
+    assert blocked.json()["detail"] == "Artisan consent is not recorded as consented"
+
+    consent = client.post(
+        "/api/artisan/consent",
+        headers=artisan_headers,
+        json={"decision": "accept"},
+    )
+    assert consent.status_code == 200
+    approval = client.post(
+        f"/api/admin/approve/{product.json()['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert approval.status_code == 200, approval.text
+    assert client.get(f"/api/products/{product.json()['id']}").status_code == 200
+    assert client.get(f"/api/verify/{product.json()['qr_token']}").json()["state"] == "VERIFIED"
+    order = client.post(
+        "/api/orders",
+        json={"product_id": product.json()["id"], "quantity": 1},
+    )
+    assert order.status_code == 201, order.text
+    assert any(
+        row["id"] == order.json()["id"]
+        for row in client.get("/api/ngo/orders", headers=ngo).json()
+    )
+    assert all(
+        row["id"] != order.json()["id"]
+        for row in client.get("/api/ngo/orders", headers=other_ngo).json()
+    )
+    payout = next(
+        row for row in client.get("/api/ngo/payouts", headers=ngo).json()
+        if row["order_id"] == order.json()["id"]
+    )
+    assert payout["amount"] == product.json()["price"]["artisan_share"]
+    assert all(
+        row["order_id"] != order.json()["id"]
+        for row in client.get("/api/ngo/payouts", headers=other_ngo).json()
+    )
+
+    revoked = client.post(
+        "/api/artisan/ngo-relationships",
+        headers=artisan_headers,
+        json={"ngo_id": "ngo_s1", "decision": "revoke"},
+    )
+    assert revoked.status_code == 200, revoked.text
+    assert revoked.json()["status"] == "REVOKED"
+    assert client.get(f"/api/products/{product.json()['id']}").status_code == 404
+    assert client.get(f"/api/verify/{product.json()['qr_token']}").json()["state"] == "REVOKED"
+    assert client.get(
+        "/api/artisan/consent", headers=artisan_headers
+    ).json()["consent_status"] == "consented"
+    relationships = client.get("/api/artisan/ngo-relationships", headers=artisan_headers)
+    assert relationships.status_code == 200
+    assert all(row["ngo_id"] != "ngo_s1" for row in relationships.json())
+
+    audit_rows = client.get("/api/admin/audit?limit=1000", headers=admin).json()
+    relationship_audits = [
+        row for row in audit_rows if row["action"] in {"artisan_ngo_access_granted", "artisan_ngo_access_revoked"}
+    ]
+    assert {row["action"] for row in relationship_audits} >= {
+        "artisan_ngo_access_granted",
+        "artisan_ngo_access_revoked",
+    }
+
+
+def test_admin_product_artisan_correction_requires_verified_submission_and_active_grant(client):
+    from app.db import SessionLocal
+    from app.models import Artisan, Product
+
+    product, ngo, admin = new_verified_product(client)
+    target_id, artisan_headers, _ = create_independent_artisan(
+        client, "correction_target_artisan"
+    )
+    correction_url = f"/api/admin/products/{product['id']}/artisan-link"
+    correction = {
+        "expected_artisan_id": product["artisan_id"],
+        "artisan_id": target_id,
+        "original_submission_verified": True,
+        "artisan_identity_verified": True,
+        "reason": "Verified original NGO submission and artisan identity directly.",
+    }
+    assert client.post(correction_url, headers=ngo, json=correction).status_code == 403
+    assert client.post(correction_url, headers=admin, json=correction).status_code == 409
+
+    granted = client.post(
+        "/api/artisan/ngo-relationships",
+        headers=artisan_headers,
+        json={"ngo_id": "ngo_s1", "decision": "grant"},
+    )
+    assert granted.status_code == 200, granted.text
+    assert client.post(
+        correction_url,
+        headers=admin,
+        json={**correction, "expected_artisan_id": "stale_artisan_id"},
+    ).status_code == 409
+    corrected = client.post(correction_url, headers=admin, json=correction)
+    assert corrected.status_code == 200, corrected.text
+    assert corrected.json()["artisan_id"] == target_id
+    assert corrected.json()["craft_id"] == "craft_warli"
+    assert corrected.json()["status"] == "PENDING"
+
+    with SessionLocal() as db:
+        corrected_product = db.get(Product, product["id"])
+        assert corrected_product.artisan_id == target_id
+        assert corrected_product.owner_ngo_id == "ngo_s1"
+        assert db.get(Artisan, target_id).consent_status == "pending"
+        assert db.get(Artisan, product["artisan_id"]).consent_status == "consented"
+
+    blocked = client.post(
+        f"/api/admin/approve/{product['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert blocked.status_code == 422
+    assert blocked.json()["detail"] == "Artisan consent is not recorded as consented"
+
+    audit_rows = client.get("/api/admin/audit?limit=1000", headers=admin).json()
+    correction_audit = next(
+        row for row in audit_rows if row["action"] == "product_artisan_reconciled"
+    )
+    assert correction_audit["target_id"] == product["id"]
+    assert client.get("/api/admin/audit/verify", headers=admin).json()["ok"] is True
+
+    consent = client.post(
+        "/api/artisan/consent",
+        headers=artisan_headers,
+        json={"decision": "accept"},
+    )
+    assert consent.status_code == 200
+    approved = client.post(
+        f"/api/admin/approve/{product['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert approved.status_code == 200, approved.text
+    corrected_token = client.get("/api/ngo/products", headers=ngo).json()
+    assert any(item["id"] == product["id"] for item in corrected_token)
+    with SessionLocal() as db:
+        qr_token = db.get(Product, product["id"]).qr_token
+    assert client.get(f"/api/verify/{qr_token}").json()["state"] == "VERIFIED"
+
+    revoked = client.post(
+        "/api/artisan/ngo-relationships",
+        headers=artisan_headers,
+        json={"ngo_id": "ngo_s1", "decision": "revoke"},
+    )
+    assert revoked.status_code == 200
+    assert client.get(f"/api/products/{product['id']}").status_code == 404
+    assert client.get(f"/api/verify/{qr_token}").json()["state"] == "REVOKED"
+
+
+def test_artisan_product_creation_derives_ownership_from_authenticated_profile(client):
+    product, _, admin = new_verified_product(client)
+    artisan_headers = login(client, f"artisan_{product['artisan_id']}")
+    body = {
+        "title": "Created by the linked artisan account",
+        "description": "A test product.",
+        "materials": 100,
+        "hours": 1,
+        "rate": 100,
+        "ngo_cost": 10,
+        "shipping": 10,
+    }
+    created = client.post("/api/artisan/products", headers=artisan_headers, json=body)
+    assert created.status_code == 201, created.text
+    assert created.json()["artisan_id"] == product["artisan_id"]
+    assert created.json()["craft_id"] == "craft_warli"
+    assert created.json()["status"] == "PENDING"
+    assert client.post(
+        "/api/artisan/products",
+        headers=artisan_headers,
+        json={**body, "artisan_id": "art_someone_else"},
+    ).status_code == 422
+    approval = client.post(
+        f"/api/admin/approve/{created.json()['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert approval.status_code == 200, approval.text
 
 
 def test_verify_all_states(client):
@@ -68,6 +741,121 @@ def test_verify_all_states(client):
     assert client.get("/api/verify/not-a-real-code").json()["state"] == "NOT_FOUND"
     v = client.get(f"/api/verify/{t}").json()
     assert v["message"] == "Traced to a verified artisan and NGO."
+
+
+def _insert_demo_story_product(video_id):
+    from app.config import get_settings
+    from app.db import SessionLocal
+    from app.models import Artisan, Craft, Product
+    from app.qr import generate_token
+
+    metadata = {
+        "dokra": {
+            "product_id": "prod_lakshmi_dokra_demo",
+            "artisan_id": "art_lakshmi_dokra_demo",
+            "craft_id": "craft_dokra",
+            "label": "demo_story_video:dokra",
+            "title": "Traditional Dokra Brass Horse Figurine",
+        },
+        "mysore-silk": {
+            "product_id": "prod_lakshmi_mysore_silk_demo",
+            "artisan_id": "art_lakshmi_mysore_silk_demo",
+            "craft_id": "craft_mysore_silk_demo",
+            "label": "demo_story_video:mysore-silk",
+            "title": "Traditional Purple Mysore Silk Saree with Golden Zari Border",
+        },
+    }[video_id]
+    with SessionLocal() as db:
+        if video_id == "mysore-silk":
+            db.add(
+                Craft(
+                    id=metadata["craft_id"],
+                    name="Mysore Silk",
+                    tribe="Not specified",
+                    region="Mysuru, Karnataka",
+                    history="",
+                    steps=[],
+                    symbols=[],
+                    gi_status={"status": "unverified", "registry_url": None, "verified_on": None},
+                    consent_status="pending",
+                    reviewed_on=None,
+                    sample=True,
+                )
+            )
+            db.flush()
+        db.add(
+            Artisan(
+                id=metadata["artisan_id"],
+                ngo_id="ngo_s1",
+                display_name="Lakshmi Aunty" if video_id == "dokra" else "Lakshmi Devi",
+                village="Not specified",
+                craft_id=metadata["craft_id"],
+                story="Fictional story used only in this test.",
+                consent_status="pending",
+                status="ACTIVE",
+                sample=True,
+            )
+        )
+        db.flush()
+        token = generate_token(get_settings().qr_secret)
+        db.add(
+            Product(
+                id=metadata["product_id"],
+                artisan_id=metadata["artisan_id"],
+                craft_id=metadata["craft_id"],
+                title=metadata["title"],
+                description="Fictional product used only in this test.",
+                images=[],
+                materials=Decimal("10.00"),
+                hours=Decimal("2.00"),
+                rate=Decimal("5.00"),
+                ngo_cost=Decimal("1.00"),
+                shipping=Decimal("2.00"),
+                platform_fee=Decimal("0.82"),
+                qr_token=token,
+                status="PENDING",
+                labels=[metadata["label"]],
+                sample=True,
+            )
+        )
+        db.commit()
+        return token, metadata["artisan_id"]
+
+
+@pytest.mark.parametrize("video_id", ["dokra", "mysore-silk"])
+def test_demo_story_video_is_allowlisted_and_never_claims_verified_identity(client, video_id):
+    from app.db import SessionLocal
+    from app.models import Artisan, Product
+
+    token, artisan_id = _insert_demo_story_product(video_id)
+    with SessionLocal() as db:
+        product = db.scalar(select(Product).where(Product.qr_token == token))
+        product.status = "VERIFIED"
+        db.commit()
+    result = client.get(f"/api/verify/{token}").json()
+
+    assert result["state"] == "PENDING"
+    assert result["artisan"] is None
+    assert result["demo_story"]["demo"] is True
+    assert result["demo_story"]["video_id"] == video_id
+    assert result["demo_story"]["product"]["title"]
+    expected_name = "Lakshmi Aunty" if video_id == "dokra" else "Lakshmi Devi"
+    assert result["demo_story"]["artisan"]["name"] == expected_name
+
+    with SessionLocal() as db:
+        artisan = db.get(Artisan, artisan_id)
+        artisan.consent_status = "withdrawn"
+        db.commit()
+
+    withdrawn = client.get(f"/api/verify/{token}").json()
+    assert withdrawn["state"] == "PENDING"
+    assert "demo_story" not in withdrawn
+
+
+def test_pending_product_without_allowlisted_video_has_no_demo_story(client):
+    result = client.get(f"/api/verify/{token_of('prod_s7')}").json()
+    assert result["state"] == "PENDING"
+    assert "demo_story" not in result
 
 
 def test_consent_filter_hides_unconsented(client):
@@ -87,10 +875,90 @@ def test_price_calc(client):
     assert client.post("/api/price/calc", json={"materials": -1, "hours": 1, "rate": 1, "ngo": 1, "shipping": 1, "fee": 1}).status_code == 422
 
 
+def test_product_money_fields_persist_with_half_up_cents(client):
+    from app.db import SessionLocal
+    from app.models import Product
+
+    product, _, _ = new_verified_product(
+        client,
+        {
+            "materials": 1.005,
+            "hours": 1.005,
+            "rate": 10.005,
+            "ngo_cost": 2.345,
+            "shipping": 3.005,
+        },
+    )
+
+    expected = {
+        "materials": 1.01,
+        "hours": 1.01,
+        "rate": 10.01,
+        "ngo_cost": 2.35,
+        "shipping": 3.01,
+        "platform_fee": 0.82,
+    }
+    assert {field: product[field] for field in expected} == expected
+
+    with SessionLocal() as db:
+        stored = db.get(Product, product["id"])
+        assert stored is not None
+        assert stored.materials == Decimal("1.01")
+        assert stored.hours == Decimal("1.01")
+        assert stored.rate == Decimal("10.01")
+        assert stored.ngo_cost == Decimal("2.35")
+        assert stored.shipping == Decimal("3.01")
+        assert stored.platform_fee == Decimal("0.82")
+
+
+def test_user_artisan_link_is_unique_at_database_level(client):
+    from uuid import uuid4
+
+    from app.db import SessionLocal
+    from app.models import User
+
+    product, _, _ = new_verified_product(client, connect_artisan=False)
+    suffix = uuid4().hex
+    with SessionLocal() as db:
+        db.add(
+            User(
+                id=f"linked_{suffix}",
+                username=f"linked_{suffix}",
+                password_hash="test-hash",
+                role="artisan",
+                artisan_id=product["artisan_id"],
+                account_status="ACTIVE",
+            )
+        )
+        db.commit()
+
+        db.add(
+            User(
+                id=f"dup_{suffix}",
+                username=f"duplicate_{suffix}",
+                password_hash="test-hash",
+                role="artisan",
+                artisan_id=product["artisan_id"],
+                account_status="ACTIVE",
+            )
+        )
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+
+        assert db.query(User).filter_by(artisan_id=product["artisan_id"]).count() == 1
+
+
 def test_login_and_permissions(client):
     assert client.post("/api/auth/login", json={"username": "admin", "password": "wrong"}).status_code == 401
     assert client.get("/api/admin/queue").status_code == 401
-    ngo, admin = login(client, "ngo_one"), login(client, "admin")
+    admin_login = client.post("/api/auth/login", json={"username": "admin", "password": PW})
+    ngo_login = client.post("/api/auth/login", json={"username": "ngo_one", "password": PW})
+    assert admin_login.status_code == ngo_login.status_code == 200
+    assert admin_login.json()["role"] == "admin"
+    assert ngo_login.json()["role"] == "ngo"
+    ngo = {"Authorization": f"Bearer {ngo_login.json()['access_token']}"}
+    admin = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
     assert client.get("/api/admin/queue", headers=ngo).status_code == 403
     assert client.get("/api/ngo/payouts", headers=admin).status_code == 403
     assert client.get("/api/admin/queue", headers=admin).status_code == 200
@@ -103,6 +971,430 @@ def test_login_and_permissions(client):
     assert client.post("/api/ngo/products", headers=ngo, json={
         "artisan_id": "art_s3", "craft_id": "craft_dokra", "title": "x", "materials": 1, "hours": 1, "rate": 1,
         "ngo_cost": 0, "shipping": 0}).status_code == 404  # art_s3 belongs to ngo_two
+
+
+def test_admin_overview_is_authorized_and_uses_database_counts(client):
+    from app.db import SessionLocal
+    from app.models import Artisan, NGO, Product, User
+
+    assert client.get("/api/admin/overview").status_code == 401
+    assert client.get("/api/admin/overview", headers=login(client, "ngo_one")).status_code == 403
+    response = client.get("/api/admin/overview", headers=login(client, "admin"))
+    assert response.status_code == 200
+    overview = response.json()
+
+    with SessionLocal() as db:
+        assert overview["artisans"]["total"] == db.query(Artisan).count()
+        assert overview["ngos"]["total"] == db.query(NGO).count()
+        assert overview["products"]["total"] == db.query(Product).count()
+        assert overview["artisan_accounts"]["total"] == (
+            db.query(User).filter(User.role == "artisan").count()
+        )
+        assert overview["ngos"]["pending"] == (
+            db.query(NGO).filter(NGO.status == "PENDING").count()
+        )
+
+
+def test_admin_read_and_decision_endpoints_reject_non_admin_users(client):
+    ngo = login(client, "ngo_one")
+    admin_paths = (
+        "/api/admin/queue",
+        "/api/admin/overview",
+        "/api/admin/audit",
+        "/api/admin/audit/verify",
+        "/api/admin/scan-alerts",
+    )
+    for path in admin_paths:
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers=ngo).status_code == 403
+
+    for path, body in (
+        ("/api/admin/approve/nonexistent", {"type": "ngo"}),
+        ("/api/admin/revoke/nonexistent", {"type": "ngo", "reason": "Not permitted"}),
+    ):
+        assert client.post(path, json=body).status_code == 401
+        assert client.post(path, headers=ngo, json=body).status_code == 403
+
+
+def test_admin_rejects_pending_product_and_ngo_with_audit_entries(client):
+    from app.db import SessionLocal
+    from app.deps import new_id
+    from app.models import NGO
+
+    product, _, admin = new_verified_product(client)
+    assert client.get("/api/admin/queue", headers=admin).json()["products_all"]
+    rejected_product = client.post(
+        f"/api/admin/revoke/{product['id']}",
+        headers=admin,
+        json={"type": "product", "reason": "Evidence did not support this claim."},
+    )
+    assert rejected_product.status_code == 200
+    assert rejected_product.json()["status"] == "REVOKED"
+    assert client.get(f"/api/verify/{product['qr_token']}").json()["state"] == "REVOKED"
+    assert client.get(f"/api/products/{product['id']}").status_code == 404
+    assert client.post(
+        f"/api/admin/revoke/{product['id']}",
+        headers=admin,
+        json={"type": "product", "reason": "     "},
+    ).status_code == 422
+
+    with SessionLocal() as db:
+        ngo_id = new_id("ngo")
+        db.add(NGO(
+            id=ngo_id,
+            name="Admin review test NGO",
+            region="Test region",
+            consent_status="pending",
+            status="PENDING",
+            sample=False,
+        ))
+        db.commit()
+    rejected_ngo = client.post(
+        f"/api/admin/revoke/{ngo_id}",
+        headers=admin,
+        json={"type": "ngo", "reason": "Registration documents were incomplete."},
+    )
+    assert rejected_ngo.status_code == 200
+    assert rejected_ngo.json()["status"] == "REVOKED"
+
+    actions = {
+        row["action"]
+        for row in client.get("/api/admin/audit?limit=1000", headers=admin).json()
+    }
+    assert "product_rejected" in actions
+    assert "ngo_rejected" in actions
+    assert client.get("/api/admin/audit/verify", headers=admin).json()["ok"] is True
+
+
+def test_admin_product_queue_includes_review_details_and_enforces_approval_transition(client):
+    product, _, admin = new_verified_product(client)
+    queue = client.get("/api/admin/queue", headers=admin).json()
+    pending = next(item for item in queue["products"] if item["id"] == product["id"])
+    pending_all = next(item for item in queue["products_all"] if item["id"] == product["id"])
+
+    for item in (pending, pending_all):
+        assert item["title"] == product["title"]
+        assert item["images"] == product["images"]
+        assert item["price"]["components"]["materials"] == product["price"]["components"]["materials"]
+        assert item["price"]["total"] == product["price"]["total"]
+
+    approved = client.post(
+        f"/api/admin/approve/{product['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "VERIFIED"
+    assert client.post(
+        f"/api/admin/approve/{product['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    ).status_code == 409
+    assert client.get(f"/api/products/{product['id']}").status_code == 200
+
+
+def test_artisan_registration_waits_for_admin_approval(client):
+        registration = {
+            "username": "independent_artisan_test",
+            "password": "a-long-test-password",
+            "display_name": "Independent Test Artisan",
+            "village": "Sample Village",
+            "craft_id": "craft_warli",
+            "story": "A test profile.",
+        }
+        response = client.post("/api/auth/artisan/register", json=registration)
+        assert response.status_code == 201
+        assert response.json()["status"] == "PENDING"
+        assert "access_token" not in response.json()
+
+        pending_login = client.post(
+            "/api/auth/login",
+            json={"username": registration["username"], "password": registration["password"]},
+        )
+        assert pending_login.status_code == 403
+        assert "pending" in pending_login.json()["detail"].lower()
+
+        # Public registration cannot select a privileged role.
+        forbidden_role = client.post(
+            "/api/auth/artisan/register",
+            json={**registration, "username": "role_escalation_test", "role": "admin"},
+        )
+        assert forbidden_role.status_code == 422
+
+        admin = login(client, "admin")
+        queue = client.get("/api/admin/queue", headers=admin).json()
+        request = next(row for row in queue["artisan_accounts"] if row["username"] == registration["username"])
+        assert "password_hash" not in request
+        assert request["status"] == "PENDING"
+        assert request["display_name"] == registration["display_name"]
+        assert request["profile_status"] == "PENDING"
+        assert request["consent_status"] == "pending"
+        assert request["craft_name"]
+        assert request["profile_type"] == "independent"
+        assert client.post(
+            f"/api/admin/approve/{request['id']}",
+            headers=login(client, "ngo_one"),
+            json={"type": "artisan_account"},
+        ).status_code == 403
+        approval = client.post(
+            f"/api/admin/approve/{request['id']}",
+            headers=admin,
+            json={"type": "artisan_account"},
+        )
+        assert approval.status_code == 200
+        assert approval.json()["status"] == "ACTIVE"
+        assert client.post(
+            f"/api/admin/approve/{request['id']}",
+            headers=admin,
+            json={"type": "artisan_account"},
+        ).status_code == 409
+        refreshed_request = next(
+            row for row in client.get("/api/admin/queue", headers=admin).json()["artisan_accounts"]
+            if row["username"] == registration["username"]
+        )
+        assert refreshed_request["status"] == "ACTIVE"
+
+        signed_in = client.post(
+            "/api/auth/login",
+            json={
+                "username": f"  {registration['username'].upper()}  ",
+                "password": registration["password"],
+            },
+        )
+        assert signed_in.status_code == 200
+        assert signed_in.json()["role"] == "artisan"
+        assert signed_in.json()["token_type"] == "bearer"
+        assert signed_in.json()["ngo_id"] is None
+        assert signed_in.json()["artisan_id"] == request["artisan_id"]
+        assert signed_in.json()["expires_in_hours"] > 0
+        assert client.post(
+            "/api/auth/login",
+            json={"username": registration["username"], "password": "incorrect-password"},
+        ).status_code == 401
+        headers = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
+
+        profile = client.get("/api/artisan/me", headers=headers)
+        assert profile.status_code == 200
+        assert profile.json()["ngo_id"] is None
+        assert profile.json()["consent_status"] == "pending"
+        assert "password_hash" not in profile.json()
+        assert client.patch(
+            "/api/artisan/me",
+            headers=headers,
+            json={"display_name": "Updated Artisan", "status": "ACTIVE", "ngo_id": "ngo_s1"},
+        ).status_code == 422
+        updated = client.patch(
+            "/api/artisan/me",
+            headers=headers,
+            json={"display_name": "Updated Artisan"},
+        )
+        assert updated.status_code == 200
+        assert updated.json()["display_name"] == "Updated Artisan"
+        assert client.get("/api/admin/queue", headers=headers).status_code == 403
+        assert client.get("/api/ngo/artisans", headers=headers).status_code == 403
+        assert client.get("/api/vault/designs/manage", headers=headers).status_code == 403
+        assert client.get("/api/artisan/me").status_code == 401
+
+
+def test_rejected_artisan_cannot_log_in(client):
+    registration = {
+        "username": "rejected_artisan_login_test",
+        "password": "a-long-test-password",
+        "display_name": "Rejected Test Artisan",
+        "village": "Sample Village",
+        "craft_id": "craft_warli",
+    }
+    registered = client.post("/api/auth/artisan/register", json=registration)
+    assert registered.status_code == 201
+
+    admin = login(client, "admin")
+    queue = client.get("/api/admin/queue", headers=admin).json()
+    request = next(
+        row for row in queue["artisan_accounts"]
+        if row["username"] == registration["username"]
+    )
+    rejected = client.post(
+        f"/api/admin/revoke/{request['id']}",
+        headers=admin,
+        json={"type": "artisan_account", "reason": "Identity could not be verified."},
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "REJECTED"
+    assert client.post(
+        f"/api/admin/revoke/{request['id']}",
+        headers=admin,
+        json={"type": "artisan_account", "reason": "Identity could not be verified."},
+    ).status_code == 409
+
+    from app.db import SessionLocal
+    from app.models import Artisan, User
+
+    with SessionLocal() as db:
+        rejected_user = db.get(User, request["id"])
+        rejected_profile = db.get(Artisan, request["artisan_id"])
+        assert rejected_user.account_status == "REJECTED"
+        assert rejected_user.artisan_id is None
+        assert rejected_profile.status == "SUSPENDED"
+
+    response = client.post(
+        "/api/auth/login",
+        json={"username": registration["username"], "password": registration["password"]},
+    )
+    assert response.status_code == 403
+    assert "not approved" in response.json()["detail"].lower()
+
+
+def test_linked_artisan_profile_is_unique_and_owned_records_are_isolated(client):
+        product_one, ngo, admin = new_verified_product(client, connect_artisan=False)
+        product_two, _, _ = new_verified_product(client, connect_artisan=False)
+
+        from app.db import SessionLocal
+        from app.models import Artisan
+
+        with SessionLocal() as db:
+            profile_count = db.query(Artisan).count()
+
+        def request_account(profile_id, username):
+            return client.post(
+                "/api/auth/artisan/register",
+                json={
+                    "username": username,
+                    "password": "a-long-test-password",
+                    "existing_artisan_id": profile_id,
+                },
+            )
+
+        first = request_account(product_one["artisan_id"], "linked_artisan_one")
+        assert first.status_code == 201
+        duplicate = request_account(product_one["artisan_id"], "linked_artisan_duplicate")
+        assert duplicate.status_code == 409
+
+        with SessionLocal() as db:
+            assert db.query(Artisan).count() == profile_count
+
+        second = request_account(product_two["artisan_id"], "linked_artisan_two")
+        assert second.status_code == 201
+
+        admin_queue = client.get("/api/admin/queue", headers=admin).json()["artisan_accounts"]
+        accounts = {
+            row["username"]: row["id"]
+            for row in admin_queue
+            if row["username"] in ("linked_artisan_one", "linked_artisan_two")
+        }
+        for account_id in accounts.values():
+            assert client.post(
+                f"/api/admin/approve/{account_id}",
+                headers=admin,
+                json={"type": "artisan_account"},
+            ).status_code == 200
+
+        def account_headers(username):
+            response = client.post(
+                "/api/auth/login",
+                json={"username": username, "password": "a-long-test-password"},
+            )
+            assert response.status_code == 200
+            return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+        first_headers = account_headers("linked_artisan_one")
+        second_headers = account_headers("linked_artisan_two")
+        for artisan_headers in (first_headers, second_headers):
+            accepted = client.post(
+                "/api/artisan/consent",
+                headers=artisan_headers,
+                json={"decision": "accept"},
+            )
+            assert accepted.status_code == 200
+        for product in (product_one, product_two):
+            approval = client.post(
+                f"/api/admin/approve/{product['id']}",
+                headers=admin,
+                json={"type": "product", "checklist": CHECK},
+            )
+            assert approval.status_code == 200
+        order_one = client.post("/api/orders", json={"product_id": product_one["id"]}).json()
+        order_two = client.post("/api/orders", json={"product_id": product_two["id"]}).json()
+
+        own_products = client.get("/api/artisan/products", headers=first_headers).json()
+        assert [row["id"] for row in own_products] == [product_one["id"]]
+        assert client.get(
+            f"/api/artisan/products/{product_two['id']}", headers=first_headers
+        ).status_code == 404
+        own_orders = client.get("/api/artisan/orders", headers=first_headers).json()
+        assert [row["id"] for row in own_orders] == [order_one["id"]]
+        assert "buyer_label" not in own_orders[0]
+        assert client.get(
+            f"/api/artisan/orders/{order_two['id']}", headers=first_headers
+        ).status_code == 404
+        own_payouts = client.get("/api/artisan/payouts", headers=first_headers).json()
+        assert [row["order_id"] for row in own_payouts] == [order_one["id"]]
+        assert "bank_reference" not in own_payouts[0]
+        assert client.get(
+            f"/api/artisan/payouts/{own_payouts[0]['id']}", headers=second_headers
+        ).status_code == 404
+        assert client.patch(
+            f"/api/orders/{order_one['id']}/status",
+            headers=first_headers,
+            json={"status": "NGO_CONFIRMED"},
+        ).status_code == 403
+        assert client.get("/api/artisan/me", headers=ngo).status_code == 403
+
+
+def test_sqlite_artisan_account_schema_upgrade_preserves_existing_rows(tmp_path):
+        from sqlalchemy import create_engine, inspect, text
+
+        from app.db import upgrade_artisan_account_schema, upgrade_product_owner_schema
+
+        engine = create_engine(f"sqlite:///{tmp_path / 'legacy.db'}")
+        with engine.begin() as connection:
+            connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+            connection.exec_driver_sql("CREATE TABLE ngos (id VARCHAR(40) PRIMARY KEY)")
+            connection.exec_driver_sql("CREATE TABLE crafts (id VARCHAR(40) PRIMARY KEY)")
+            connection.exec_driver_sql(
+                "CREATE TABLE artisans (id VARCHAR(40) PRIMARY KEY, ngo_id VARCHAR(40) NOT NULL "
+                "REFERENCES ngos(id), display_name VARCHAR(120) NOT NULL, village VARCHAR(120) NOT NULL, "
+                "craft_id VARCHAR(40) NOT NULL REFERENCES crafts(id), story TEXT NOT NULL, "
+                "consent_status VARCHAR(20) NOT NULL, endorsed_by VARCHAR(160), "
+                "status VARCHAR(20) NOT NULL, sample BOOLEAN NOT NULL)"
+            )
+            connection.exec_driver_sql(
+                "CREATE TABLE users (id VARCHAR(40) PRIMARY KEY, username VARCHAR(60) NOT NULL UNIQUE, "
+                "password_hash VARCHAR(300) NOT NULL, role VARCHAR(10) NOT NULL, "
+                "ngo_id VARCHAR(40) REFERENCES ngos(id))"
+            )
+            connection.exec_driver_sql("CREATE TABLE products (id VARCHAR(40), artisan_id VARCHAR(40) REFERENCES artisans(id))")
+            connection.exec_driver_sql("INSERT INTO ngos VALUES ('ngo_existing')")
+            connection.exec_driver_sql("INSERT INTO crafts VALUES ('craft_existing')")
+            connection.exec_driver_sql(
+                "INSERT INTO artisans VALUES ('art_existing', 'ngo_existing', 'Existing Artisan', "
+                "'Sample Village', 'craft_existing', '', 'pending', NULL, 'ACTIVE', 0)"
+            )
+            connection.exec_driver_sql(
+                "INSERT INTO users VALUES ('user_existing', 'existing', 'hash', 'ngo', 'ngo_existing')"
+            )
+            connection.exec_driver_sql("INSERT INTO products VALUES ('prod_existing', 'art_existing')")
+
+        upgrade_artisan_account_schema(engine)
+        upgrade_product_owner_schema(engine)
+        columns = {column["name"]: column for column in inspect(engine).get_columns("artisans")}
+        assert columns["ngo_id"]["nullable"] is True
+        assert columns["consent_updated_at"]["nullable"] is True
+        user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
+        assert {"artisan_id", "account_status"} <= user_columns
+        product_columns = {
+            column["name"]: column for column in inspect(engine).get_columns("products")
+        }
+        assert product_columns["owner_ngo_id"]["nullable"] is True
+        with engine.connect() as connection:
+            existing = connection.execute(
+                text("SELECT display_name, ngo_id, consent_updated_at FROM artisans WHERE id='art_existing'")
+            ).one()
+            assert existing == ("Existing Artisan", "ngo_existing", None)
+            assert connection.execute(text("SELECT account_status FROM users")).scalar_one() == "ACTIVE"
+            assert connection.execute(
+                text("SELECT id, artisan_id, owner_ngo_id FROM products")
+            ).one() == ("prod_existing", "art_existing", None)
+        engine.dispose()
 
 
 def test_full_flow_and_immediate_revoke(client):
@@ -217,14 +1509,42 @@ def test_audit_log_is_append_only(client):
 
 def test_design_vault_flow(client):
     one, two = login(client, "ngo_one"), login(client, "ngo_two")
+    admin = login(client, "admin")
     h = hashlib.sha256(b"sample design file").hexdigest()
     body = {"community": "Sample community", "title": "Sample test design", "meaning": "Invented.", "file_hash": h,
             "consent_status": "consented", "licence_policy": "COMMERCIAL", "visibility": "public"}
+    assert client.get("/api/vault/designs/manage").status_code == 401
+    assert client.post("/api/vault/designs", json=body).status_code == 401
+    assert client.post("/api/vault/designs", headers=admin, json=body).status_code == 403
+
     d = client.post("/api/vault/designs", headers=one, json=body)
     assert d.status_code == 201 and d.json()["registered_on"]
     assert client.post("/api/vault/designs", headers=one, json=body).status_code == 409  # same hash
     assert client.post("/api/vault/designs", headers=one, json={**body, "file_hash": "xyz"}).status_code == 422
     did = d.json()["id"]
+
+    private_body = {
+        **body,
+        "title": "Private NGO two design",
+        "file_hash": hashlib.sha256(b"private design file").hexdigest(),
+        "consent_status": "pending",
+        "licence_policy": "NOT_AVAILABLE",
+        "visibility": "private",
+    }
+    private = client.post("/api/vault/designs", headers=two, json=private_body)
+    assert private.status_code == 201
+    private_id = private.json()["id"]
+    one_designs = client.get("/api/vault/designs/manage", headers=one).json()
+    two_designs = client.get("/api/vault/designs/manage", headers=two).json()
+    admin_designs = client.get("/api/vault/designs/manage", headers=admin).json()
+    assert did in {design["id"] for design in one_designs}
+    assert private_id not in {design["id"] for design in one_designs}
+    assert private_id in {design["id"] for design in two_designs}
+    assert did not in {design["id"] for design in two_designs}
+    assert {did, private_id} <= {design["id"] for design in admin_designs}
+    assert client.get(f"/api/vault/designs/{private_id}", headers=one).status_code == 404
+    assert client.get(f"/api/vault/designs/{private_id}", headers=two).status_code == 200
+
     passport = client.get(f"/api/vault/designs/{did}").json()  # public passport
     assert passport["file_hash"] == h and "does not replace" in passport["note"]
 
@@ -240,3 +1560,163 @@ def test_design_vault_flow(client):
 
     # view-only design cannot be licensed
     assert client.post("/api/vault/licences", json={"design_id": "des_s2", "requester": "X", "purpose": "Sample use"}).status_code == 403
+
+
+def test_ngo_product_management_upload_edit_and_scope(client):
+    from app.db import SessionLocal
+    from app.models import Product
+
+    p, ngo, admin = new_verified_product(client)
+    other_ngo = login(client, "ngo_two")
+    image = (
+        "data:image/png;base64,"
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Jx8AAAAASUVORK5CYII="
+    )
+    created = client.post(
+        "/api/ngo/products",
+        headers=ngo,
+        json={
+            "artisan_id": p["artisan_id"],
+            "craft_id": p["craft_id"],
+            "title": "Product with uploaded image",
+            "materials": 100,
+            "hours": 1,
+            "rate": 100,
+            "ngo_cost": 10,
+            "shipping": 10,
+            "images": [image],
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["images"] == [image]
+    invalid_upload = client.post(
+        "/api/ngo/products",
+        headers=ngo,
+        json={
+            "artisan_id": p["artisan_id"],
+            "craft_id": p["craft_id"],
+            "title": "Invalid uploaded image",
+            "materials": 100,
+            "hours": 1,
+            "rate": 100,
+            "ngo_cost": 10,
+            "shipping": 10,
+            "images": ["data:image/png;base64,Zm9v"],
+        },
+    )
+    assert invalid_upload.status_code == 422
+
+    mine = client.get("/api/ngo/products", headers=ngo)
+    theirs = client.get("/api/ngo/products", headers=other_ngo)
+    assert mine.status_code == theirs.status_code == 200
+    assert p["id"] in {row["id"] for row in mine.json()}
+    assert p["id"] not in {row["id"] for row in theirs.json()}
+    assert client.get("/api/ngo/products").status_code == 401
+    assert client.get("/api/ngo/products", headers=admin).status_code == 403
+    assert client.patch(f"/api/ngo/products/{p['id']}", json={"title": "Changed"}).status_code == 401
+    assert client.patch(
+        f"/api/ngo/products/{p['id']}", headers=admin, json={"title": "Changed"}
+    ).status_code == 403
+    assert client.patch(
+        f"/api/ngo/products/{p['id']}", headers=other_ngo, json={"title": "Changed"}
+    ).status_code == 404
+
+    approved = client.post(
+        f"/api/admin/approve/{p['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert approved.status_code == 200
+    assert client.get(f"/api/products/{p['id']}").status_code == 200
+
+    edited = client.patch(
+        f"/api/ngo/products/{p['id']}",
+        headers=ngo,
+        json={
+            "title": "Updated hand-painted panel",
+            "description": "Revised details.",
+            "images": [image],
+        },
+    )
+    assert edited.status_code == 200, edited.text
+    result = edited.json()
+    assert result["title"] == "Updated hand-painted panel"
+    assert result["description"] == "Revised details."
+    assert result["images"] == [image]
+    assert result["artisan_id"] == p["artisan_id"]
+    assert result["craft_id"] == p["craft_id"]
+    assert result["qr_token"] == p["qr_token"]
+    assert result["status"] == "PENDING"
+    assert result["verified_by"] is None and result["verified_on"] is None
+    assert client.get(f"/api/verify/{p['qr_token']}").json()["state"] == "PENDING"
+    assert client.get(f"/api/products/{p['id']}").status_code == 404
+
+    with SessionLocal() as db:
+        stored = db.get(Product, p["id"])
+        assert stored.images == [image]
+        assert stored.qr_token == p["qr_token"]
+
+    assert client.post(
+        f"/api/admin/approve/{p['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    ).status_code == 200
+    public = client.get(f"/api/products/{p['id']}")
+    assert public.status_code == 200
+    assert public.json()["images"] == [image]
+
+    price_edit = client.patch(
+        f"/api/ngo/products/{p['id']}",
+        headers=ngo,
+        json={"listed_price": 220},
+    )
+    assert price_edit.status_code == 200
+    assert price_edit.json()["price_review"] == "PENDING"
+    assert price_edit.json()["status"] == "PENDING"
+    assert client.post(
+        f"/api/admin/approve/{p['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    ).status_code == 422
+
+    assert client.patch(
+        f"/api/ngo/products/{p['id']}",
+        headers=ngo,
+        json={"title": "   "},
+    ).status_code == 422
+    assert client.patch(
+        f"/api/ngo/products/{p['id']}",
+        headers=ngo,
+        json={"status": "VERIFIED"},
+    ).status_code == 422
+    assert client.patch(
+        f"/api/ngo/products/{p['id']}",
+        headers=ngo,
+        json={"images": ["data:image/png;base64,Zm9v"]},
+    ).status_code == 422
+    assert client.patch(
+        f"/api/ngo/products/{p['id']}",
+        headers=ngo,
+        json={"artisan_id": "art_s3"},
+    ).status_code == 422
+    assert client.post("/api/ngo/products", json={
+        "artisan_id": "art_s1", "craft_id": "craft_warli", "title": "Unauthorized",
+        "materials": 100, "hours": 1, "rate": 100, "ngo_cost": 10, "shipping": 10,
+    }).status_code == 401
+
+
+def test_ngo_cannot_edit_revoked_product(client):
+    p, ngo, admin = new_verified_product(client)
+    revoked = client.post(
+        f"/api/admin/revoke/{p['id']}",
+        headers=admin,
+        json={"type": "product", "reason": "Test revocation"},
+    )
+    assert revoked.status_code == 200
+    response = client.patch(
+        f"/api/ngo/products/{p['id']}",
+        headers=ngo,
+        json={"title": "Attempt to restore"},
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Revoked products cannot be edited"

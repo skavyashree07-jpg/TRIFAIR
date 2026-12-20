@@ -15,6 +15,7 @@ import appCss from "../styles.css?url";
 import "../i18n";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { DisplaySettingsProvider } from "../lib/display-settings";
+import { AuthProvider } from "../lib/auth";
 import { SiteLayout } from "../components/layout/SiteLayout";
 
 function NotFoundComponent() {
@@ -118,11 +119,13 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <DisplaySettingsProvider>
-        <SiteLayout>
-          <Outlet />
-        </SiteLayout>
-      </DisplaySettingsProvider>
+      <AuthProvider>
+        <DisplaySettingsProvider>
+          <SiteLayout>
+            <Outlet />
+          </SiteLayout>
+        </DisplaySettingsProvider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

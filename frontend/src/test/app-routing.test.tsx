@@ -14,4 +14,42 @@ describe("App routing", () => {
 
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
+
+  it("matches public cart and saved routes", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    expect(router.matchRoutes("/cart").at(-1)?.routeId).not.toBe(rootRouteId);
+    expect(router.matchRoutes("/saved").at(-1)?.routeId).not.toBe(rootRouteId);
+  });
+
+  it("matches the protected Artisan dashboard and public registration routes", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    expect(router.matchRoutes("/artisan/dashboard").at(-1)?.routeId).toBe("/artisan/dashboard");
+    expect(router.matchRoutes("/artisan/register").at(-1)?.routeId).toBe("/artisan/register");
+  });
+
+  it("matches the multi-page Admin and NGO portal routes", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    for (const path of [
+      "/admin/dashboard",
+      "/admin/artisans",
+      "/admin/ngos",
+      "/admin/products",
+      "/admin/audit",
+      "/ngo/dashboard",
+      "/ngo/artisans",
+      "/ngo/products",
+      "/ngo/orders",
+      "/ngo/payouts",
+      "/ngo/design-vault",
+    ]) {
+      expect(router.matchRoutes(path).at(-1)?.routeId).toBe(path);
+    }
+  });
+
+  it("extracts the signed QR token from the public verification route", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    const matches = router.matchRoutes("/verify/signed.token");
+    expect(matches.at(-1)?.routeId).toBe("/verify/$token");
+    expect(matches.at(-1)?.params).toMatchObject({ token: "signed.token" });
+  });
 });

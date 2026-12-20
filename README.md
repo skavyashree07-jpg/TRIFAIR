@@ -70,6 +70,27 @@ npm run build
 
 Backend tests use the configured database, so use an isolated `TRIFAIR_DB_URL` when running the full suite if you need to preserve a populated database. Never run `py seed.py --reset` against the demo database you want to keep.
 
+### PostgreSQL integration tests
+
+PostgreSQL integration tests run in a separate pytest process and require an explicit test URL:
+
+```powershell
+cd backend
+$env:TEST_DATABASE_URL="postgresql+psycopg://trifair_test_user:trifair_local_test_pw@127.0.0.1:55432/trifair_test"
+python -m pytest -c pytest.postgresql.ini -q
+Remove-Item Env:TEST_DATABASE_URL
+```
+
+The PostgreSQL suite refuses to run unless `TEST_DATABASE_URL` points exactly to `127.0.0.1:55432/trifair_test` using the dedicated test credentials. It never falls back to `TRIFAIR_DB_URL` or the production database. The suite only creates, resets and drops tables inside the verified local test database.
+
+On Windows hosts where native Psycopg binaries are blocked, run the same suite in an isolated Linux container:
+
+```powershell
+cd backend
+$repo=(Get-Location).Path.Replace('\','/')
+docker run --rm --network host -v "${repo}:/work" -w /work/backend python:3.12-slim sh -c "pip install -q -r requirements.txt pytest && TEST_DATABASE_URL='postgresql+psycopg://trifair_test_user:trifair_local_test_pw@127.0.0.1:55432/trifair_test' python -m pytest -c pytest.postgresql.ini -q"
+```
+
 ## Public deployment for teammates
 
 The deployment files target Cloudflare Workers for the TanStack Start frontend and Render for the FastAPI API. Cloudflare documents support for TanStack Start on Workers ([guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/tanstack-start/)); Render provides free public Python web services ([free service guide](https://render.com/docs/free)).

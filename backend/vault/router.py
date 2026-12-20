@@ -87,12 +87,26 @@ def list_designs(db: Session = Depends(get_db)):
     return [passport(d) for d in db.scalars(consent.public_designs().order_by(Design.title))]
 
 
+@router.get("/designs/manage")
+def list_managed_designs(user: User = Depends(require_staff), db: Session = Depends(get_db)):
+    q = select(Design).order_by(Design.registered_on.desc(), Design.id.desc())
+    if user.role == "ngo":
+        q = q.where(Design.ngo_id == user.ngo_id)
+    return [passport(d) for d in db.scalars(q)]
+
+
 @router.get("/designs/{design_id}")
 def get_design(design_id: str, user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
     d = db.get(Design, design_id)
     allowed = d is not None and (
         (d.consent_status == "consented" and d.visibility != "private")
-        or (user is not None and (user.role == "admin" or user.ngo_id == d.ngo_id))
+        or (
+            user is not None
+            and (
+                user.role == "admin"
+                or (user.role == "ngo" and user.ngo_id == d.ngo_id)
+            )
+        )
     )
     if not allowed:
         raise HTTPException(404, "Design not found")

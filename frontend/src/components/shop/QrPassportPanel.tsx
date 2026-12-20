@@ -1,8 +1,10 @@
 import { Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { QrCode, ArrowRight, ShieldCheck, Check } from "lucide-react";
 import type { Product } from "@/types";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { generateProductQrSvg } from "@/components/shop/CraftQrTag";
 
 export interface QrPassportPanelProps {
   product: Product;
@@ -11,6 +13,32 @@ export interface QrPassportPanelProps {
 
 export function QrPassportPanel({ product, className = "" }: QrPassportPanelProps) {
   const { t } = useTranslation();
+  const [qrSvg, setQrSvg] = useState("");
+  const [qrError, setQrError] = useState(false);
+  const hasQrToken =
+    typeof product.qr_token === "string" && product.qr_token.trim().length > 0;
+
+  useEffect(() => {
+    let active = true;
+    setQrSvg("");
+    setQrError(false);
+
+    if (!hasQrToken) return () => {
+      active = false;
+    };
+
+    void generateProductQrSvg(product.qr_token)
+      .then((svg) => {
+        if (active) setQrSvg(svg);
+      })
+      .catch(() => {
+        if (active) setQrError(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [hasQrToken, product.qr_token]);
 
   return (
     <aside
@@ -31,21 +59,61 @@ export function QrPassportPanel({ product, className = "" }: QrPassportPanelProp
         <StatusBadge status={product.status} />
       </div>
 
-      {/* Passport Token Box */}
-      <div className="rounded-xl border border-dashed border-primary/40 bg-background/80 p-4 space-y-2">
-        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-          {t("product.tokenCode")}
-        </span>
-        <div className="flex items-center justify-between gap-2 font-mono text-lg font-bold text-foreground">
-          <span>{product.qr_token}</span>
+      <section
+        aria-labelledby="product-authenticity-qr-heading"
+        className="space-y-3 border-t border-border/60 pt-4"
+      >
+        <h4
+          id="product-authenticity-qr-heading"
+          className="font-heading text-lg text-foreground"
+        >
+          Product Authenticity QR
+        </h4>
+        <p className="text-sm text-muted-foreground">
+          Scan this QR code to verify the product&apos;s origin and authenticity.
+        </p>
+
+        {!hasQrToken ? (
+          <p role="alert" className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
+            QR verification is not available for this product yet.
+          </p>
+        ) : qrError ? (
+          <p role="alert" className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
+            The QR code could not be generated.
+          </p>
+        ) : qrSvg ? (
           <div
-            aria-hidden="true"
-            className="size-7 rounded-md bg-primary/10 text-primary flex items-center justify-center"
-          >
-            <ShieldCheck className="size-4" />
+            className="mx-auto flex max-w-56 items-center justify-center rounded-xl border border-border bg-white p-3"
+            role="img"
+            aria-label={`Product authenticity QR for ${product.title}`}
+            dangerouslySetInnerHTML={{ __html: qrSvg }}
+          />
+        ) : (
+          <div
+            className="mx-auto h-56 w-56 animate-pulse rounded-xl border border-border bg-muted"
+            aria-busy="true"
+            aria-label="Generating product QR code"
+          />
+        )}
+      </section>
+
+      {/* Passport Token Box */}
+      {hasQrToken && (
+        <div className="rounded-xl border border-dashed border-primary/40 bg-background/80 p-4 space-y-2">
+          <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
+            {t("product.tokenCode")}
+          </span>
+          <div className="flex items-center justify-between gap-2 font-mono text-lg font-bold text-foreground">
+            <span>{product.qr_token}</span>
+            <div
+              aria-hidden="true"
+              className="size-7 rounded-md bg-primary/10 text-primary flex items-center justify-center"
+            >
+              <ShieldCheck className="size-4" />
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Verification Details summary */}
       {product.verified_by && (
@@ -64,14 +132,16 @@ export function QrPassportPanel({ product, className = "" }: QrPassportPanelProp
       )}
 
       {/* Direct link to verify page */}
-      <Link
-        to="/verify/$token"
-        params={{ token: product.qr_token }}
-        className="tap w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground uneven-corners-sm transition-all hover:bg-primary/90 shadow-sm"
-      >
-        <span>{t("product.verifyButton")}</span>
-        <ArrowRight className="size-4" aria-hidden="true" />
-      </Link>
+      {hasQrToken && (
+        <Link
+          to="/verify/$token"
+          params={{ token: product.qr_token }}
+          className="tap w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground uneven-corners-sm transition-all hover:bg-primary/90 shadow-sm"
+        >
+          <span>{t("product.verifyButton")}</span>
+          <ArrowRight className="size-4" aria-hidden="true" />
+        </Link>
+      )}
     </aside>
   );
 }

@@ -43,6 +43,13 @@ def test_platform_fee():
         platform_fee_for(1, 1, 1, 101)
 
 
+def test_platform_fee_rounds_product_components_before_calculation():
+    labour = calculate_price("1.005", "1.005", "10.005", 0, 0, 0)
+
+    assert labour.artisan_share == Decimal("11.12")
+    assert platform_fee_for(labour.artisan_share, "2.345", "3.005", 5) == Decimal("0.82")
+
+
 def test_listing_checks():
     r = calculate_price(300, 10, 80, 100, 120, 66)  # total 1386, share 1100
     assert not check_listing(r).below_minimum
