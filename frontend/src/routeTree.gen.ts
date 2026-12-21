@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as CartRouteImport } from './routes/cart'
+import { Route as ChangePasswordRouteImport } from './routes/change-password'
 import { Route as ConsentRouteImport } from './routes/consent'
 import { Route as FairPriceRouteImport } from './routes/fair-price'
 import { Route as HelpRouteImport } from './routes/help'
@@ -72,6 +73,11 @@ const AdminRoute = AdminRouteImport.update({
 const CartRoute = CartRouteImport.update({
   id: '/cart',
   path: '/cart',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChangePasswordRoute = ChangePasswordRouteImport.update({
+  id: '/change-password',
+  path: '/change-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConsentRoute = ConsentRouteImport.update({
@@ -280,6 +286,7 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/admin': typeof AdminRouteWithChildren
   '/cart': typeof CartRoute
+  '/change-password': typeof ChangePasswordRoute
   '/consent': typeof ConsentRoute
   '/fair-price': typeof FairPriceRoute
   '/help': typeof HelpRoute
@@ -326,6 +333,7 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/admin': typeof AdminRouteWithChildren
   '/cart': typeof CartRoute
+  '/change-password': typeof ChangePasswordRoute
   '/consent': typeof ConsentRoute
   '/fair-price': typeof FairPriceRoute
   '/help': typeof HelpRoute
@@ -373,6 +381,7 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/admin': typeof AdminRouteWithChildren
   '/cart': typeof CartRoute
+  '/change-password': typeof ChangePasswordRoute
   '/consent': typeof ConsentRoute
   '/fair-price': typeof FairPriceRoute
   '/help': typeof HelpRoute
@@ -421,6 +430,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/admin'
     | '/cart'
+    | '/change-password'
     | '/consent'
     | '/fair-price'
     | '/help'
@@ -467,6 +477,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/admin'
     | '/cart'
+    | '/change-password'
     | '/consent'
     | '/fair-price'
     | '/help'
@@ -513,6 +524,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/admin'
     | '/cart'
+    | '/change-password'
     | '/consent'
     | '/fair-price'
     | '/help'
@@ -560,6 +572,7 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   AdminRoute: typeof AdminRouteWithChildren
   CartRoute: typeof CartRoute
+  ChangePasswordRoute: typeof ChangePasswordRoute
   ConsentRoute: typeof ConsentRoute
   FairPriceRoute: typeof FairPriceRoute
   HelpRoute: typeof HelpRoute
@@ -624,6 +637,13 @@ declare module '@tanstack/react-router' {
       path: '/cart'
       fullPath: '/cart'
       preLoaderRoute: typeof CartRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/change-password': {
+      id: '/change-password'
+      path: '/change-password'
+      fullPath: '/change-password'
+      preLoaderRoute: typeof ChangePasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/consent': {
@@ -934,6 +954,7 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   AdminRoute: AdminRouteWithChildren,
   CartRoute: CartRoute,
+  ChangePasswordRoute: ChangePasswordRoute,
   ConsentRoute: ConsentRoute,
   FairPriceRoute: FairPriceRoute,
   HelpRoute: HelpRoute,

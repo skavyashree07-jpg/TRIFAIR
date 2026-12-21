@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { AuthSession } from "@/types";
-import { clearAuthSession, getAuthSession } from "@/lib/auth-session";
+import { clearAuthSession, getAuthSession, storeAuthSession } from "@/lib/auth-session";
 
 interface AuthContextValue {
   session: AuthSession | null;
@@ -17,6 +17,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isReady, setIsReady] = useState(false);
 
   const setSession = (session: AuthSession) => {
+    storeAuthSession(session);
     setSessionState(session);
   };
 

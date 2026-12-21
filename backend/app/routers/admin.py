@@ -5,9 +5,10 @@ import json
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Literal
+from json import JSONDecodeError
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 from sqlalchemy import func, inspect, or_, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -549,11 +550,21 @@ def archive_lakshmi_artisan_records(
 def queue(_: User = Depends(require_admin), db: Session = Depends(get_db)):
     pending_products = list(db.scalars(select(Product).where(Product.status == "PENDING")))
     products = list(db.scalars(select(Product).order_by(Product.id)))
+    ngo_users = {
+        user.ngo_id: {"username": user.username, "role": user.role}
+        for user in db.scalars(select(User).where(User.ngo_id.is_not(None)))
+    }
     return {
         "ngos": [{"id": n.id, "name": n.name, "region": n.region} for n in db.scalars(select(NGO).where(NGO.status == "PENDING"))],
         "products": [product_out(p, include_internal=True) for p in pending_products],
         "ngo_accounts": [
-            {"id": n.id, "name": n.name, "region": n.region, "status": n.status}
+            {
+                "id": n.id,
+                "name": n.name,
+                "region": n.region,
+                "status": n.status,
+                "login_account": ngo_users.get(n.id),
+            }
             for n in db.scalars(select(NGO).order_by(NGO.name))
         ],
         "products_all": [product_out(p, include_internal=True) for p in products],
@@ -779,6 +790,93 @@ class AdminNgoPatch(BaseModel):
         if not isinstance(value, str) or not value.strip():
             raise ValueError("This field cannot be blank")
         return value.strip()
+
+
+class AdminNgoAccountIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=3, max_length=60, pattern=r"^[A-Za-z0-9._-]+$")
+    temporary_password: SecretStr = Field(min_length=12, max_length=200)
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def normalize_username(cls, value):
+        if not isinstance(value, str):
+            raise ValueError("Username must be text")
+        username = value.strip().lower()
+        if not username:
+            raise ValueError("Username cannot be blank")
+        return username
+
+
+@router.post(
+    "/ngos/{ngo_id}/account",
+    status_code=201,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {
+                    "schema": AdminNgoAccountIn.model_json_schema(),
+                }
+            },
+        }
+    },
+)
+async def create_ngo_login_account(
+    ngo_id: str,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    try:
+        body = AdminNgoAccountIn.model_validate(await request.json())
+    except (JSONDecodeError, UnicodeDecodeError, ValidationError):
+        raise HTTPException(422, "Invalid NGO login account details.") from None
+
+    ngo = db.get(NGO, ngo_id)
+    if ngo is None:
+        raise HTTPException(404, "NGO profile not found")
+    if ngo.status != "ACTIVE":
+        raise HTTPException(409, "Only an active NGO profile can receive a login account.")
+    if db.scalar(select(User.id).where(User.ngo_id == ngo.id)):
+        raise HTTPException(409, "This NGO profile already has a linked login account.")
+    if db.scalar(select(User.id).where(func.lower(func.trim(User.username)) == body.username)):
+        raise HTTPException(409, "Username is already in use.")
+
+    user = User(
+        id=new_id("user"),
+        username=body.username,
+        password_hash=hash_password(body.temporary_password.get_secret_value()),
+        role="ngo",
+        ngo_id=ngo.id,
+        artisan_id=None,
+        must_change_password=True,
+        account_status="ACTIVE",
+    )
+    db.add(user)
+    audit.append(
+        db,
+        admin.username,
+        admin.role,
+        "ngo_login_account_created",
+        "user",
+        user.id,
+        {"ngo_id": ngo.id, "username": user.username},
+    )
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Username or NGO profile is already linked.") from None
+
+    return {
+        "id": user.id,
+        "username": user.username,
+        "role": user.role,
+        "ngo_id": user.ngo_id,
+        "must_change_password": user.must_change_password,
+    }
 
 
 @router.post("/ngos", status_code=201)

@@ -31,7 +31,10 @@ def limiter_dependency(limiter_getter, name: str):
     return dep
 
 
-def get_optional_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)) -> User | None:
+def _user_from_credentials(
+    creds: HTTPAuthorizationCredentials | None,
+    db: Session,
+) -> User | None:
     if not creds:
         return None
     payload = decode_access_token(creds.credentials)
@@ -46,7 +49,33 @@ def get_optional_user(creds: HTTPAuthorizationCredentials | None = Depends(beare
     return user
 
 
-def get_current_user(user: User | None = Depends(get_optional_user)) -> User:
+def get_optional_user(
+    creds: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> User | None:
+    user = _user_from_credentials(creds, db)
+    if user is not None and user.must_change_password:
+        return None
+    return user
+
+
+def get_current_user(
+    creds: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> User:
+    user = _user_from_credentials(creds, db)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Login required", headers={"WWW-Authenticate": "Bearer"})
+    if user.must_change_password:
+        raise HTTPException(status_code=403, detail="Change your temporary password before continuing.")
+    return user
+
+
+def get_password_change_user(
+    creds: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> User:
+    user = _user_from_credentials(creds, db)
     if user is None:
         raise HTTPException(status_code=401, detail="Login required", headers={"WWW-Authenticate": "Bearer"})
     return user

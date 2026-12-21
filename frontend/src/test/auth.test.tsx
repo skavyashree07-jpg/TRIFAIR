@@ -62,6 +62,21 @@ describe("authentication session", () => {
     expect(getAuthSession()).toEqual(session);
   });
 
+  it("retains the forced password-change state and sends that session to setup", () => {
+    const session = createAuthSession({
+      access_token: "temporary-ngo-token",
+      token_type: "bearer",
+      role: "ngo",
+      ngo_id: "ngo_s1",
+      expires_in_hours: 8,
+      must_change_password: true,
+    });
+
+    expect(session.mustChangePassword).toBe(true);
+    expect(getAuthSession()?.mustChangePassword).toBe(true);
+    expect(getDashboardPath("ngo", true)).toBe("/change-password");
+  });
+
   it("clears an expired session", () => {
     createAuthSession({
       access_token: "expired-token",
@@ -209,6 +224,29 @@ describe("authentication session", () => {
     );
     await waitFor(() => {
       expect(navigateMock).toHaveBeenCalledWith({ to: "/ngo/dashboard" });
+    });
+  });
+
+  it("blocks protected portal content until the temporary password changes", async () => {
+    createAuthSession({
+      access_token: "temporary-ngo-token",
+      token_type: "bearer",
+      role: "ngo",
+      ngo_id: "ngo_s1",
+      expires_in_hours: 8,
+      must_change_password: true,
+    });
+    render(
+      <AuthProvider>
+        <RequireRole allowedRoles={["ngo"]}>
+          <div>NGO dashboard content</div>
+        </RequireRole>
+      </AuthProvider>,
+    );
+
+    expect(screen.queryByText("NGO dashboard content")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(navigateMock).toHaveBeenCalledWith({ to: "/change-password" });
     });
   });
 

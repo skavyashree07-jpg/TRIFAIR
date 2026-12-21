@@ -122,7 +122,7 @@ def _make_sqlite_artisan_ngo_optional(target_engine) -> None:
 
 
 def upgrade_artisan_account_schema(target_engine=engine) -> None:
-    """Idempotently add Artisan account links without changing existing records."""
+    """Idempotently upgrade Artisan and NGO account links without replacing data."""
     if target_engine.dialect.name == "sqlite":
         _make_sqlite_artisan_ngo_optional(target_engine)
 
@@ -149,8 +149,26 @@ def upgrade_artisan_account_schema(target_engine=engine) -> None:
                 "ALTER TABLE users ADD COLUMN account_status VARCHAR(12) "
                 "NOT NULL DEFAULT 'ACTIVE'"
             )
+        if "must_change_password" not in user_columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE users ADD COLUMN must_change_password "
+                "BOOLEAN NOT NULL DEFAULT FALSE"
+            )
         connection.exec_driver_sql(
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_artisan_id ON users (artisan_id)"
+        )
+        duplicate_ngo_account = connection.exec_driver_sql(
+            "SELECT ngo_id FROM users WHERE ngo_id IS NOT NULL "
+            "GROUP BY ngo_id HAVING COUNT(*) > 1 LIMIT 1"
+        ).first()
+        if duplicate_ngo_account:
+            raise RuntimeError(
+                "Cannot enforce one login account per NGO: duplicate ngo_id "
+                f"{duplicate_ngo_account[0]!r} exists and requires manual reconciliation."
+            )
+        connection.exec_driver_sql(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_ngo_id "
+            "ON users (ngo_id) WHERE ngo_id IS NOT NULL"
         )
 
 

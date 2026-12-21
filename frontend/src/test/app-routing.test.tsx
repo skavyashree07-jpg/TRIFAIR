@@ -51,6 +51,7 @@ describe("App routing", () => {
     const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
     expect(router.matchRoutes("/artisan/dashboard").at(-1)?.routeId).toBe("/artisan/dashboard");
     expect(router.matchRoutes("/artisan/register").at(-1)?.routeId).toBe("/artisan/register");
+    expect(router.matchRoutes("/change-password").at(-1)?.routeId).toBe("/change-password");
   });
 
   it("matches the multi-page Admin and NGO portal routes", () => {

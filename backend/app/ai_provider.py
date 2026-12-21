@@ -179,7 +179,9 @@ async def generate_structured(
                         response_mime_type="application/json",
                         response_schema=gemini_response_schema(response_model),
                         max_output_tokens=GEMINI_MAX_OUTPUT_TOKENS,
-                        temperature=0.2,
+                        thinking_config=types.ThinkingConfig(
+                            thinking_level=types.ThinkingLevel.LOW,
+                        ),
                     ),
                 ),
                 timeout=GEMINI_TIMEOUT_SECONDS,

@@ -32,6 +32,7 @@ export interface LoginResponse {
   ngo_id: string | null;
   artisan_id?: string | null;
   expires_in_hours: number;
+  must_change_password?: boolean;
 }
 
 export interface AuthSession {
@@ -40,6 +41,7 @@ export interface AuthSession {
   ngoId: string | null;
   artisanId: string | null;
   expiresAt: number;
+  mustChangePassword?: boolean;
 }
 
 export interface GiStatus {
@@ -453,6 +455,7 @@ export interface AdminQueue {
     region: string;
     status: string;
     consent_status?: ConsentStatus;
+    login_account?: { username: string; role: string } | null;
   }>;
   products_all: AdminProductRecord[];
   artisan_accounts: Array<{
@@ -644,6 +647,24 @@ export interface AdminArtisanPatch {
 export interface AdminNgoInput {
   name: string;
   region: string;
+}
+
+export interface AdminNgoAccountInput {
+  username: string;
+  temporary_password: string;
+}
+
+export interface AdminNgoAccount {
+  id: string;
+  username: string;
+  role: "ngo";
+  ngo_id: string;
+  must_change_password: true;
+}
+
+export interface ChangePasswordInput {
+  current_password: string;
+  new_password: string;
 }
 
 export interface AdminProductInput extends NgoProductCreateInput {

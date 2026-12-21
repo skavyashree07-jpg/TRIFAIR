@@ -25,7 +25,11 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (session) void navigate({ to: getDashboardPath(session.role) });
+    if (session) {
+      void navigate({
+        to: getDashboardPath(session.role, session.mustChangePassword),
+      });
+    }
   }, [session, navigate]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -40,7 +44,9 @@ export function LoginPage() {
         return;
       }
       setSession(createAuthSession(response));
-      await navigate({ to: getDashboardPath(response.role) });
+      await navigate({
+        to: getDashboardPath(response.role, response.must_change_password),
+      });
     } catch (err) {
       if (err instanceof AuthApiError) {
         setError(

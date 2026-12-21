@@ -191,7 +191,10 @@ class Licence(Base):
 
 class User(Base):
     __tablename__ = "users"
-    __table_args__ = (Index("uq_users_artisan_id", "artisan_id", unique=True),)
+    __table_args__ = (
+        Index("uq_users_artisan_id", "artisan_id", unique=True),
+        Index("uq_users_ngo_id", "ngo_id", unique=True),
+    )
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     username: Mapped[str] = mapped_column(String(60), unique=True, index=True)
@@ -203,6 +206,9 @@ class User(Base):
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     mfa_recovery_codes: Mapped[list] = mapped_column(JSON, default=list)
     mfa_last_code: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
     account_status: Mapped[str] = mapped_column(String(12), default="ACTIVE", server_default="ACTIVE")
     disabled_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
 

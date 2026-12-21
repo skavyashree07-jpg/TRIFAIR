@@ -13,6 +13,7 @@ import {
   getCrafts,
   formatPrice,
   linkAdminArtisanAccount,
+  provisionAdminNgoAccount,
   reconcileAdminProductArtisan,
   revokeAdminTarget,
   verifyAdminAudit,
@@ -114,6 +115,10 @@ function AdminPortalContent({ page }: { page: AdminPage }) {
   const [removalPhrase, setRemovalPhrase] = useState("");
   const [removalReason, setRemovalReason] = useState("");
   const [removalReviewed, setRemovalReviewed] = useState(false);
+  const [ngoAccountFormId, setNgoAccountFormId] = useState<string | null>(null);
+  const [ngoAccountUsername, setNgoAccountUsername] = useState("");
+  const [ngoTemporaryPassword, setNgoTemporaryPassword] = useState("");
+  const [ngoTemporaryPasswordConfirmation, setNgoTemporaryPasswordConfirmation] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -183,6 +188,39 @@ function AdminPortalContent({ page }: { page: AdminPage }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const provisionNgoAccount = async (event: FormEvent<HTMLFormElement>, ngoId: string) => {
+    event.preventDefault();
+    if (ngoTemporaryPassword !== ngoTemporaryPasswordConfirmation) {
+      setError("Temporary passwords do not match.");
+      setSuccess(null);
+      return;
+    }
+
+    const succeeded = await runAction(
+      () =>
+        provisionAdminNgoAccount(ngoId, {
+          username: ngoAccountUsername,
+          temporary_password: ngoTemporaryPassword,
+        }),
+      "NGO login account created. Share the temporary password through a secure channel; TRIFAIR does not email it.",
+    );
+    if (succeeded) {
+      setNgoAccountFormId(null);
+      setNgoAccountUsername("");
+      setNgoTemporaryPassword("");
+      setNgoTemporaryPasswordConfirmation("");
+    }
+  };
+
+  const openNgoAccountForm = (ngoId: string) => {
+    setError(null);
+    setSuccess(null);
+    setNgoAccountFormId(ngoId);
+    setNgoAccountUsername("");
+    setNgoTemporaryPassword("");
+    setNgoTemporaryPasswordConfirmation("");
   };
 
   const approveArtisanAccount = (id: string) => {
@@ -566,6 +604,7 @@ function AdminPortalContent({ page }: { page: AdminPage }) {
                     <th>NGO</th>
                     <th>Region</th>
                     <th>Status</th>
+                    <th>Login account</th>
                     <th>Action</th>
                   </tr>
                 </thead>
@@ -576,6 +615,112 @@ function AdminPortalContent({ page }: { page: AdminPage }) {
                       <td>{ngo.region}</td>
                       <td>
                         <Status value={ngo.status} />
+                      </td>
+                      <td>
+                        {ngo.login_account ? (
+                          <span>
+                            {ngo.login_account.username} ({ngo.login_account.role})
+                          </span>
+                        ) : ngo.status === "ACTIVE" ? (
+                          <div className="space-y-3">
+                            <button
+                              className="btn"
+                              disabled={busy}
+                              onClick={() => openNgoAccountForm(ngo.id)}
+                              type="button"
+                            >
+                              Create login account
+                            </button>
+                            {ngoAccountFormId === ngo.id && (
+                              <form
+                                className="min-w-64 space-y-3"
+                                onSubmit={(event) => void provisionNgoAccount(event, ngo.id)}
+                              >
+                                <div className="space-y-1">
+                                  <label
+                                    htmlFor={`ngo-login-username-${ngo.id}`}
+                                    className="text-sm font-semibold"
+                                  >
+                                    Username
+                                  </label>
+                                  <input
+                                    id={`ngo-login-username-${ngo.id}`}
+                                    type="text"
+                                    autoComplete="username"
+                                    minLength={3}
+                                    maxLength={60}
+                                    pattern="[A-Za-z0-9._-]+"
+                                    required
+                                    value={ngoAccountUsername}
+                                    onChange={(event) => setNgoAccountUsername(event.target.value)}
+                                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-foreground"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label
+                                    htmlFor={`ngo-login-temporary-password-${ngo.id}`}
+                                    className="text-sm font-semibold"
+                                  >
+                                    Temporary password
+                                  </label>
+                                  <input
+                                    id={`ngo-login-temporary-password-${ngo.id}`}
+                                    type="password"
+                                    autoComplete="off"
+                                    minLength={12}
+                                    maxLength={200}
+                                    required
+                                    value={ngoTemporaryPassword}
+                                    onChange={(event) =>
+                                      setNgoTemporaryPassword(event.target.value)
+                                    }
+                                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-foreground"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label
+                                    htmlFor={`ngo-login-confirm-password-${ngo.id}`}
+                                    className="text-sm font-semibold"
+                                  >
+                                    Confirm temporary password
+                                  </label>
+                                  <input
+                                    id={`ngo-login-confirm-password-${ngo.id}`}
+                                    type="password"
+                                    autoComplete="off"
+                                    minLength={12}
+                                    maxLength={200}
+                                    required
+                                    value={ngoTemporaryPasswordConfirmation}
+                                    onChange={(event) =>
+                                      setNgoTemporaryPasswordConfirmation(event.target.value)
+                                    }
+                                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-foreground"
+                                  />
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                  The NGO must change this password at first sign-in. It will not be
+                                  emailed.
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                  <button className="btn primary" disabled={busy} type="submit">
+                                    Create account
+                                  </button>
+                                  <button
+                                    className="btn"
+                                    disabled={busy}
+                                    onClick={() => setNgoAccountFormId(null)}
+                                    type="button"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </form>
+                            )}
+                          </div>
+                        ) : (
+                          "Available after NGO approval"
+                        )}
                       </td>
                       <td>
                         {ngo.status === "PENDING" && (
@@ -1128,6 +1273,10 @@ export function AdminProductVerificationContent() {
 
 export function AdminArtisanApprovalContent() {
   return <AdminPortalContent page="artisans" />;
+}
+
+export function AdminNgoAccountManagementContent() {
+  return <AdminPortalContent page="ngos" />;
 }
 
 export function AdminPortalRoute({ page }: { page: AdminPage }) {

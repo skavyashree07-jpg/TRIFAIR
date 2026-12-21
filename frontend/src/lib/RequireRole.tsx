@@ -21,6 +21,10 @@ export function RequireRole({
       void navigate({ to: "/login" });
       return;
     }
+    if (session.mustChangePassword) {
+      void navigate({ to: "/change-password" });
+      return;
+    }
     if (!isRoleAllowed(session.role, allowedRoles)) {
       void navigate({ to: getDashboardPath(session.role) });
     }
@@ -28,6 +32,7 @@ export function RequireRole({
 
   if (!isReady) return null;
   if (!session) return null;
+  if (session.mustChangePassword) return null;
   if (!isRoleAllowed(session.role, allowedRoles)) return null;
   return <>{children}</>;
 }

@@ -17,6 +17,7 @@ def _reset_limiters():
     from app.routers import auth, verify
     verify.reset_verify_limiter()
     auth.reset_login_limiter()
+    auth.reset_change_password_limiter()
 
 
 def login(client, username):
@@ -1207,6 +1208,13 @@ def test_user_artisan_link_is_unique_at_database_level(client):
 
 def test_login_and_permissions(client):
     assert client.post("/api/auth/login", json={"username": "admin", "password": "wrong"}).status_code == 401
+    oversized_password = "secret-that-must-not-be-echoed-" * 8
+    invalid_login = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": oversized_password},
+    )
+    assert invalid_login.status_code == 422
+    assert oversized_password not in invalid_login.text
     assert client.get("/api/admin/queue").status_code == 401
     admin_login = client.post("/api/auth/login", json={"username": "admin", "password": PW})
     ngo_login = client.post("/api/auth/login", json={"username": "ngo_one", "password": PW})
@@ -1227,6 +1235,268 @@ def test_login_and_permissions(client):
     assert client.post("/api/ngo/products", headers=ngo, json={
         "artisan_id": "art_s3", "craft_id": "craft_dokra", "title": "x", "materials": 1, "hours": 1, "rate": 1,
         "ngo_cost": 0, "shipping": 0}).status_code == 404  # art_s3 belongs to ngo_two
+
+
+def test_admin_provisions_ngo_login_and_forces_temporary_password_change(client):
+    from app.db import SessionLocal
+    from app.models import AuditLog, User
+    from app.security import verify_password
+
+    admin = login(client, "admin")
+    temporary_password = "OneTime-NGO-Password-2026"
+    new_password = "Changed-NGO-Password-2026"
+    created = client.post(
+        "/api/admin/ngos",
+        headers=admin,
+        json={"name": "Provisioning Test NGO", "region": "Test Region"},
+    )
+    assert created.status_code == 201, created.text
+    ngo_id = created.json()["id"]
+
+    provisioning_input = {
+        "username": "  provisioning_ngo  ",
+        "temporary_password": temporary_password,
+    }
+    rejected_secret = "Bad1"
+    invalid_provisioning = client.post(
+        f"/api/admin/ngos/{ngo_id}/account",
+        headers=admin,
+        json={"username": "invalid_ngo", "temporary_password": rejected_secret},
+    )
+    assert invalid_provisioning.status_code == 422
+    assert rejected_secret not in invalid_provisioning.text
+    assert client.post(
+        f"/api/admin/ngos/{ngo_id}/account",
+        json=provisioning_input,
+    ).status_code == 401
+    assert client.post(
+        f"/api/admin/ngos/{ngo_id}/account",
+        headers=login(client, "ngo_one"),
+        json=provisioning_input,
+    ).status_code == 403
+    assert client.post(
+        f"/api/admin/ngos/{ngo_id}/account",
+        headers=admin,
+        json=provisioning_input,
+    ).status_code == 409
+
+    approved = client.post(
+        f"/api/admin/approve/{ngo_id}",
+        headers=admin,
+        json={"type": "ngo"},
+    )
+    assert approved.status_code == 200, approved.text
+
+    provisioned = client.post(
+        f"/api/admin/ngos/{ngo_id}/account",
+        headers=admin,
+        json=provisioning_input,
+    )
+    assert provisioned.status_code == 201, provisioned.text
+    account = provisioned.json()
+    assert account == {
+        "id": account["id"],
+        "username": "provisioning_ngo",
+        "role": "ngo",
+        "ngo_id": ngo_id,
+        "must_change_password": True,
+    }
+    assert temporary_password not in provisioned.text
+
+    queue = client.get("/api/admin/queue", headers=admin)
+    assert queue.status_code == 200
+    listed_ngo = next(row for row in queue.json()["ngo_accounts"] if row["id"] == ngo_id)
+    assert listed_ngo["login_account"] == {
+        "username": "provisioning_ngo",
+        "role": "ngo",
+    }
+
+    with SessionLocal() as db:
+        user = db.get(User, account["id"])
+        assert user is not None
+        assert user.role == "ngo"
+        assert user.ngo_id == ngo_id
+        assert user.artisan_id is None
+        assert user.must_change_password is True
+        assert user.password_hash != temporary_password
+        assert verify_password(temporary_password, user.password_hash)
+        audit_rows = list(
+            db.scalars(
+                select(AuditLog).where(AuditLog.target_id == user.id)
+            )
+        )
+        assert audit_rows
+        assert all(temporary_password not in (row.detail or "") for row in audit_rows)
+
+    temporary_login = client.post(
+        "/api/auth/login",
+        json={"username": "provisioning_ngo", "password": temporary_password},
+    )
+    assert temporary_login.status_code == 200, temporary_login.text
+    assert temporary_login.json()["must_change_password"] is True
+    temporary_headers = {
+        "Authorization": f"Bearer {temporary_login.json()['access_token']}"
+    }
+    assert client.get("/api/ngo/artisans", headers=temporary_headers).status_code == 403
+    assert client.post(
+        "/api/auth/change-password",
+        headers=temporary_headers,
+        json={
+            "current_password": "incorrect-temporary-password",
+            "new_password": new_password,
+        },
+    ).status_code == 401
+    for _ in range(9):
+        assert client.post(
+            "/api/auth/change-password",
+            headers=temporary_headers,
+            json={
+                "current_password": "incorrect-temporary-password",
+                "new_password": new_password,
+            },
+        ).status_code == 401
+    assert client.post(
+        "/api/auth/change-password",
+        headers=temporary_headers,
+        json={
+            "current_password": "incorrect-temporary-password",
+            "new_password": new_password,
+        },
+    ).status_code == 429
+
+    from app.routers import auth
+    auth.reset_change_password_limiter()
+
+    invalid_change = client.post(
+        "/api/auth/change-password",
+        headers=temporary_headers,
+        json={
+            "current_password": "Current-NGO-Secret",
+            "new_password": "Bad2",
+        },
+    )
+    assert invalid_change.status_code == 422
+    assert "Current-NGO-Secret" not in invalid_change.text
+    assert "Bad2" not in invalid_change.text
+    assert client.post(
+        "/api/auth/change-password",
+        headers=temporary_headers,
+        json={
+            "current_password": temporary_password,
+            "new_password": new_password,
+            "unexpected": "forbidden",
+        },
+    ).status_code == 422
+    changed = client.post(
+        "/api/auth/change-password",
+        headers=temporary_headers,
+        json={
+            "current_password": temporary_password,
+            "new_password": new_password,
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json() == {"changed": True}
+
+    assert client.post(
+        "/api/auth/login",
+        json={"username": "provisioning_ngo", "password": temporary_password},
+    ).status_code == 401
+    changed_login = client.post(
+        "/api/auth/login",
+        json={"username": "provisioning_ngo", "password": new_password},
+    )
+    assert changed_login.status_code == 200, changed_login.text
+    assert changed_login.json()["must_change_password"] is False
+    changed_headers = {
+        "Authorization": f"Bearer {changed_login.json()['access_token']}"
+    }
+    assert client.get("/api/ngo/artisans", headers=changed_headers).status_code == 200
+
+    with SessionLocal() as db:
+        user = db.get(User, account["id"])
+        assert user is not None
+        assert user.must_change_password is False
+        assert verify_password(new_password, user.password_hash)
+        assert not verify_password(temporary_password, user.password_hash)
+        assert all(
+            temporary_password not in (row.detail or "")
+            and new_password not in (row.detail or "")
+            for row in db.scalars(select(AuditLog).where(AuditLog.target_id == user.id))
+        )
+
+    assert client.post(
+        f"/api/admin/ngos/{ngo_id}/account",
+        headers=admin,
+        json={
+            "username": "another_username",
+            "temporary_password": temporary_password,
+        },
+    ).status_code == 409
+
+    second_ngo = client.post(
+        "/api/admin/ngos",
+        headers=admin,
+        json={"name": "Second Provisioning Test NGO", "region": "Test Region"},
+    )
+    assert second_ngo.status_code == 201
+    second_ngo_id = second_ngo.json()["id"]
+    assert client.post(
+        f"/api/admin/approve/{second_ngo_id}",
+        headers=admin,
+        json={"type": "ngo"},
+    ).status_code == 200
+    assert client.post(
+        f"/api/admin/ngos/{second_ngo_id}/account",
+        headers=admin,
+        json={
+            "username": "PROVISIONING_NGO",
+            "temporary_password": temporary_password,
+        },
+    ).status_code == 409
+
+
+@pytest.mark.parametrize("status", ["PENDING", "REVOKED"])
+def test_non_active_ngo_profiles_cannot_login_or_use_protected_routes(client, status):
+    from app.db import SessionLocal
+    from app.models import NGO, User
+    from app.security import create_access_token, hash_password
+
+    ngo_id = f"ngo_login_gate_{status.lower()}"
+    username = f"ngo_login_gate_{status.lower()}"
+    with SessionLocal() as db:
+        db.add(
+            NGO(
+                id=ngo_id,
+                name=f"Login Gate {status}",
+                region="Test Region",
+                status=status,
+                consent_status="pending",
+                sample=False,
+            )
+        )
+        db.add(
+            User(
+                id=f"user_login_gate_{status.lower()}",
+                username=username,
+                password_hash=hash_password(PW),
+                role="ngo",
+                ngo_id=ngo_id,
+                account_status="ACTIVE",
+            )
+        )
+        db.commit()
+
+    login_response = client.post(
+        "/api/auth/login",
+        json={"username": username, "password": PW},
+    )
+    assert login_response.status_code == 403
+    token = create_access_token(f"user_login_gate_{status.lower()}", "ngo", ngo_id)
+    assert client.get(
+        "/api/ngo/artisans",
+        headers={"Authorization": f"Bearer {token}"},
+    ).status_code == 403
 
 
 def test_admin_overview_is_authorized_and_uses_database_counts(client):
@@ -1636,7 +1906,9 @@ def test_sqlite_artisan_account_schema_upgrade_preserves_existing_rows(tmp_path)
         assert columns["ngo_id"]["nullable"] is True
         assert columns["consent_updated_at"]["nullable"] is True
         user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
-        assert {"artisan_id", "account_status"} <= user_columns
+        assert {"artisan_id", "account_status", "must_change_password"} <= user_columns
+        user_indexes = {index["name"] for index in inspect(engine).get_indexes("users")}
+        assert "uq_users_ngo_id" in user_indexes
         product_columns = {
             column["name"]: column for column in inspect(engine).get_columns("products")
         }
@@ -1648,8 +1920,19 @@ def test_sqlite_artisan_account_schema_upgrade_preserves_existing_rows(tmp_path)
             assert existing == ("Existing Artisan", "ngo_existing", None)
             assert connection.execute(text("SELECT account_status FROM users")).scalar_one() == "ACTIVE"
             assert connection.execute(
+                text("SELECT must_change_password FROM users")
+            ).scalar_one() == 0
+            assert connection.execute(
                 text("SELECT id, artisan_id, owner_ngo_id FROM products")
             ).one() == ("prod_existing", "art_existing", None)
+        with pytest.raises(IntegrityError):
+            with engine.begin() as connection:
+                connection.exec_driver_sql(
+                    "INSERT INTO users (id, username, password_hash, role, ngo_id, artisan_id, "
+                    "account_status, must_change_password) VALUES "
+                    "('user_duplicate_ngo', 'duplicate_ngo', 'hash', 'ngo', 'ngo_existing', "
+                    "NULL, 'ACTIVE', 0)"
+                )
         engine.dispose()
 
 

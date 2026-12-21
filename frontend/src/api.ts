@@ -17,6 +17,8 @@ import type {
   AdminArtisanInput,
   AdminArtisanPatch,
   AdminArtisanRecord,
+  AdminNgoAccount,
+  AdminNgoAccountInput,
   AdminNgoInput,
   AdminProductInput,
   AdminProductPatch,
@@ -40,6 +42,7 @@ import type {
   ArtisanRegistrationInput,
   ArtisanRegistrationResponse,
   Craft,
+  ChangePasswordInput,
   LoginInput,
   LoginResponse,
   Ngo,
@@ -810,6 +813,14 @@ export async function login(input: LoginInput): Promise<LoginResponse> {
   return response;
 }
 
+export async function changeOwnPassword(input: ChangePasswordInput): Promise<{ changed: true }> {
+  return protectedApiFetch<{ changed: true }>("/api/auth/change-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
 export async function registerArtisanAccount(
   input: ArtisanRegistrationInput,
 ): Promise<ArtisanRegistrationResponse> {
@@ -1068,6 +1079,20 @@ export async function updateNgoPayout(
 
 export async function getAdminQueue(): Promise<AdminQueue> {
   return protectedApiFetch<AdminQueue>("/api/admin/queue");
+}
+
+export async function provisionAdminNgoAccount(
+  ngoId: string,
+  input: AdminNgoAccountInput,
+): Promise<AdminNgoAccount> {
+  return protectedApiFetch<AdminNgoAccount>(
+    `/api/admin/ngos/${encodeURIComponent(ngoId)}/account`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
 }
 
 export async function getAdminStudioQueue(): Promise<AdminQueue> {

@@ -396,13 +396,16 @@ def test_all_ai_models_send_sanitized_schema_and_validate_responses(
 
     result = asyncio.run(ai_provider.generate_structured("Generate the requested response.", response_model))
 
-    schema = schema_payload(fake.models.calls[0]["config"].response_schema)
+    config = fake.models.calls[0]["config"]
+    schema = schema_payload(config.response_schema)
     assert_no_unsupported_schema_fields(schema)
     assert schema["type"].lower() == "object"
     assert set(schema["properties"]) == set(payload)
     assert set(schema["required"]) == set(payload)
     assert isinstance(result, response_model)
     assert result.model_dump() == payload
+    assert config.thinking_config.thinking_level == ai_provider.types.ThinkingLevel.LOW
+    assert config.temperature is None
     if model_name == "CraftRecognition":
         assert schema["properties"]["likely_craft"]["enum"] == [
             "Warli",

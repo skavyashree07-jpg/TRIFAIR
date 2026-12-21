@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   getArtisans: vi.fn(),
   getCrafts: vi.fn(),
   linkAdminArtisanAccount: vi.fn(),
+  provisionAdminNgoAccount: vi.fn(),
   reconcileAdminProductArtisan: vi.fn(),
   formatPrice: vi.fn((amount: number) => `₹${amount}`),
   revokeAdminTarget: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("@/api", () => ({
 import { AdminDashboardContent } from "@/routes/admin/dashboard";
 import {
   AdminArtisanApprovalContent,
+  AdminNgoAccountManagementContent,
   AdminProductVerificationContent,
 } from "@/components/portal/AdminPortalPages";
 
@@ -212,6 +214,65 @@ describe("Admin dashboard", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Admin data unavailable");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("heading", { name: "Platform overview" })).toBeInTheDocument();
+  });
+
+  it("validates NGO login provisioning, reports API errors, and refreshes the linked account", async () => {
+    const ngo = {
+      id: "ngo_provisioning_test",
+      name: "Provisioning Test NGO",
+      region: "Test Region",
+      status: "ACTIVE",
+      login_account: null,
+    };
+    const ngoWithAccount = {
+      ...ngo,
+      login_account: { username: "provisioning_ngo", role: "ngo" },
+    };
+    api.getAdminQueue
+      .mockResolvedValueOnce({ ...emptyQueue, ngo_accounts: [ngo] })
+      .mockResolvedValue({ ...emptyQueue, ngo_accounts: [ngoWithAccount] });
+    api.provisionAdminNgoAccount
+      .mockRejectedValueOnce(new Error("Username is already in use."))
+      .mockResolvedValueOnce({
+        id: "user_provisioned",
+        username: "provisioning_ngo",
+        role: "ngo",
+        ngo_id: ngo.id,
+        must_change_password: true,
+      });
+
+    render(<AdminNgoAccountManagementContent />);
+    fireEvent.click(await screen.findByRole("button", { name: "Create login account" }));
+    fireEvent.change(screen.getByLabelText("Username"), {
+      target: { value: "provisioning_ngo" },
+    });
+    fireEvent.change(screen.getByLabelText("Temporary password"), {
+      target: { value: "OneTime-NGO-Password-2026" },
+    });
+    fireEvent.change(screen.getByLabelText("Confirm temporary password"), {
+      target: { value: "Different-Temporary-Password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Temporary passwords do not match.");
+    expect(api.provisionAdminNgoAccount).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Confirm temporary password"), {
+      target: { value: "OneTime-NGO-Password-2026" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Username is already in use.");
+    expect(api.provisionAdminNgoAccount).toHaveBeenLastCalledWith(ngo.id, {
+      username: "provisioning_ngo",
+      temporary_password: "OneTime-NGO-Password-2026",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(
+      await screen.findByRole("status"),
+    ).toHaveTextContent("TRIFAIR does not email it.");
+    expect(await screen.findByText("provisioning_ngo (ngo)")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Temporary password")).not.toBeInTheDocument();
   });
 
   it("approves a pending Artisan account and refreshes the displayed status", async () => {

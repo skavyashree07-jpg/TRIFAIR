@@ -33,6 +33,7 @@ export function getAuthSession(): AuthSession | null {
       artisanId:
         typeof session.artisanId === "string" ? session.artisanId : null,
       expiresAt: session.expiresAt,
+      ...(session.mustChangePassword === true ? { mustChangePassword: true } : {}),
     };
   } catch {
     clearAuthSession();
@@ -53,11 +54,16 @@ export function createAuthSession(response: LoginResponse): AuthSession {
     ngoId: response.ngo_id,
     artisanId: response.artisan_id ?? null,
     expiresAt: Date.now() + response.expires_in_hours * 60 * 60 * 1000,
+    ...(response.must_change_password === true ? { mustChangePassword: true } : {}),
   };
+  storeAuthSession(session);
+  return session;
+}
+
+export function storeAuthSession(session: AuthSession) {
   if (typeof window !== "undefined") {
     window.sessionStorage.setItem(KEY, JSON.stringify(session));
   }
-  return session;
 }
 
 export function clearAuthSession() {
@@ -68,7 +74,9 @@ export function clearAuthSession() {
 
 export function getDashboardPath(
   role: AuthRole,
-): "/admin/dashboard" | "/ngo/dashboard" | "/artisan/dashboard" {
+  mustChangePassword = false,
+): "/admin/dashboard" | "/ngo/dashboard" | "/artisan/dashboard" | "/change-password" {
+  if (mustChangePassword) return "/change-password";
   if (role === "admin") return "/admin/dashboard";
   return role === "ngo" ? "/ngo/dashboard" : "/artisan/dashboard";
 }
