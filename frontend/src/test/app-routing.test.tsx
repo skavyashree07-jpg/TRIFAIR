@@ -21,11 +21,11 @@ describe("App routing", () => {
       "/heritage-guide",
       "/artisan-ai",
       "/ngo-ai",
-      "/admin-ai",
       "/image-recognition",
     ]) {
       expect(router.matchRoutes(path).at(-1)?.routeId).not.toBe(rootRouteId);
     }
+    expect(router.matchRoutes("/admin-ai").at(-1)?.routeId).toBe(rootRouteId);
     expect(router.matchRoutes("/voice-assistant").at(-1)?.routeId).toBe(rootRouteId);
   });
 

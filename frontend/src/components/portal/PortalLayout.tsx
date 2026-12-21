@@ -16,7 +16,6 @@ type PortalPath =
   | "/admin/products"
   | "/admin/audit"
   | "/admin/studio"
-  | "/admin-ai"
   | "/ngo/dashboard"
   | "/ngo/artisans"
   | "/ngo/products"
@@ -39,7 +38,6 @@ const navigation: Record<PortalRole, PortalNavItem[]> = {
     { label: "Product verification", to: "/admin/products" },
     { label: "Audit & security", to: "/admin/audit" },
     { label: "Data management", to: "/admin/studio" },
-    { label: "AI workspace", to: "/admin-ai" },
   ],
   ngo: [
     { label: "Overview", to: "/ngo/dashboard" },

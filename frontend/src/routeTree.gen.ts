@@ -12,7 +12,6 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AdminRouteImport } from './routes/admin'
-import { Route as AdminAiRouteImport } from './routes/admin-ai'
 import { Route as ArtisanAiRouteImport } from './routes/artisan-ai'
 import { Route as CartRouteImport } from './routes/cart'
 import { Route as ConsentRouteImport } from './routes/consent'
@@ -70,11 +69,6 @@ const AboutRoute = AboutRouteImport.update({
 const AdminRoute = AdminRouteImport.update({
   id: '/admin',
   path: '/admin',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AdminAiRoute = AdminAiRouteImport.update({
-  id: '/admin-ai',
-  path: '/admin-ai',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ArtisanAiRoute = ArtisanAiRouteImport.update({
@@ -297,7 +291,6 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRouteWithChildren
-  '/admin-ai': typeof AdminAiRoute
   '/artisan-ai': typeof ArtisanAiRoute
   '/cart': typeof CartRoute
   '/consent': typeof ConsentRoute
@@ -346,7 +339,6 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRouteWithChildren
-  '/admin-ai': typeof AdminAiRoute
   '/artisan-ai': typeof ArtisanAiRoute
   '/cart': typeof CartRoute
   '/consent': typeof ConsentRoute
@@ -396,7 +388,6 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRouteWithChildren
-  '/admin-ai': typeof AdminAiRoute
   '/artisan-ai': typeof ArtisanAiRoute
   '/cart': typeof CartRoute
   '/consent': typeof ConsentRoute
@@ -447,7 +438,6 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
-    | '/admin-ai'
     | '/artisan-ai'
     | '/cart'
     | '/consent'
@@ -496,7 +486,6 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
-    | '/admin-ai'
     | '/artisan-ai'
     | '/cart'
     | '/consent'
@@ -545,7 +534,6 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
-    | '/admin-ai'
     | '/artisan-ai'
     | '/cart'
     | '/consent'
@@ -595,7 +583,6 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
   AdminRoute: typeof AdminRouteWithChildren
-  AdminAiRoute: typeof AdminAiRoute
   ArtisanAiRoute: typeof ArtisanAiRoute
   CartRoute: typeof CartRoute
   ConsentRoute: typeof ConsentRoute
@@ -656,13 +643,6 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/admin-ai': {
-      id: '/admin-ai'
-      path: '/admin-ai'
-      fullPath: '/admin-ai'
-      preLoaderRoute: typeof AdminAiRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/artisan-ai': {
@@ -993,7 +973,6 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
   AdminRoute: AdminRouteWithChildren,
-  AdminAiRoute: AdminAiRoute,
   ArtisanAiRoute: ArtisanAiRoute,
   CartRoute: CartRoute,
   ConsentRoute: ConsentRoute,
