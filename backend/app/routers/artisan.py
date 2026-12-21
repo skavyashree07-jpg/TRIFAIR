@@ -25,9 +25,15 @@ from ..models import (
     Order,
     PayoutLedger,
     Product,
+    ProductMedia,
     User,
 )
-from ..product_creation import ProductDetailsIn, create_product_record
+from ..product_creation import (
+    ProductDetailsIn,
+    ProductPatchIn,
+    create_product_record,
+    update_product_record,
+)
 
 router = APIRouter(prefix="/api/artisan", tags=["artisan"])
 
@@ -43,7 +49,7 @@ def artisan_portal(user: User = Depends(require_artisan), db: Session = Depends(
     payouts = db.scalars(select(PayoutLedger).where(PayoutLedger.artisan_id == artisan.id).order_by(PayoutLedger.id.desc()))
     return {
         "artisan": artisan_out(artisan),
-        "products": [product_out(product) for product in products],
+        "products": [product_out(product, include_private_media=True) for product in products],
         "orders": [order_out(order) for order in orders],
         "payouts": [payout_out(payout) for payout in payouts],
     }
@@ -207,8 +213,27 @@ def update_my_profile(
     if any(field in changes and not changes[field].strip() for field in ("display_name", "village")):
         raise HTTPException(422, "Display name and village cannot be blank")
     artisan = _owned_artisan(user, db)
+    changed_fields = [
+        field for field, value in changes.items() if getattr(artisan, field) != value
+    ]
+    if not changed_fields:
+        return _profile_out(user, artisan)
     for field, value in changes.items():
         setattr(artisan, field, value.strip() if isinstance(value, str) else value)
+    if "story" in changed_fields:
+        artisan.story_consent_status = "pending"
+    audit.append(
+        db,
+        user.username,
+        "artisan",
+        "artisan_profile_updated",
+        "artisan",
+        artisan.id,
+        {
+            "updated_fields": changed_fields,
+            "story_consent_reset": "story" in changed_fields,
+        },
+    )
     db.commit()
     db.refresh(artisan)
     return _profile_out(user, artisan)
@@ -343,6 +368,18 @@ def update_my_consent(
     changed_at = audit.now_iso()
     artisan.consent_status = next_status
     artisan.consent_updated_at = changed_at
+    media_rows = list(
+        db.scalars(
+            select(ProductMedia)
+            .join(Product, ProductMedia.product_id == Product.id)
+            .where(
+                Product.artisan_id == artisan.id,
+                ProductMedia.status == "ACTIVE",
+            )
+        )
+    )
+    for media in media_rows:
+        media.consent_status = next_status
     latest = db.scalar(
         select(ConsentVersion)
         .where(
@@ -379,7 +416,11 @@ def update_my_consent(
         action,
         "artisan",
         artisan.id,
-        {"from": previous_status, "to": next_status},
+        {
+            "from": previous_status,
+            "to": next_status,
+            "media_records_updated": len(media_rows),
+        },
     )
     db.commit()
     db.refresh(artisan)
@@ -397,7 +438,7 @@ def _own_product_query(artisan_id: str, product_id: str | None = None):
 def my_products(user: User = Depends(require_artisan), db: Session = Depends(get_db)):
     artisan = _owned_artisan(user, db)
     products = db.scalars(_own_product_query(artisan.id).order_by(Product.title))
-    return [product_out(product) for product in products]
+    return [product_out(product, include_private_media=True) for product in products]
 
 
 @router.post("/products", status_code=201)
@@ -427,7 +468,29 @@ def my_product(
     product = db.scalar(_own_product_query(artisan.id, product_id))
     if product is None:
         raise HTTPException(404, "Product not found")
-    return product_out(product)
+    return product_out(product, include_private_media=True)
+
+
+@router.patch("/products/{product_id}")
+def update_my_product(
+    product_id: str,
+    body: ProductPatchIn,
+    user: User = Depends(require_artisan),
+    db: Session = Depends(get_db),
+):
+    artisan = _owned_artisan(user, db)
+    product = db.scalar(_own_product_query(artisan.id, product_id))
+    if product is None:
+        raise HTTPException(404, "Product not found")
+    if product.status == "REVOKED" or product.archived_at is not None:
+        raise HTTPException(409, "Revoked or archived products cannot be edited")
+    return update_product_record(
+        product,
+        body.model_dump(exclude_unset=True),
+        user.username,
+        "artisan",
+        db,
+    )
 
 
 def _own_order_query(artisan_id: str, order_id: str | None = None):

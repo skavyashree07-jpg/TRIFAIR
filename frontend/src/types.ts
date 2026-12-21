@@ -16,7 +16,7 @@ export interface ArtisanNgoRelationship {
   granted_on: string;
 }
 export type GiStatusValue = "registered" | "not_registered" | "unverified";
-export type ProductStatus = "PENDING" | "VERIFIED" | "REVOKED" | "EXPIRED";
+export type ProductStatus = "DRAFT" | "PENDING" | "VERIFIED" | "REVOKED" | "EXPIRED";
 export type VerifyState = ProductStatus | "NOT_FOUND" | "REPORTED";
 export type AuthRole = "admin" | "ngo" | "artisan";
 
@@ -93,8 +93,10 @@ export interface ArtisanProduct {
   title: string;
   description: string;
   images: string[];
+  media?: ProductMediaItem[];
   qr_token: string;
   status: ProductStatus;
+  archived_at?: string | null;
   price: {
     components: PriceComponents;
     total: number;
@@ -102,6 +104,28 @@ export interface ArtisanProduct {
     artisan_pct: number;
     charged_total: number;
   };
+  materials?: number;
+  hours?: number;
+  rate?: number;
+  ngo_cost?: number;
+  shipping?: number;
+  listed_price?: number | null;
+  made_on?: string | null;
+  price_review?: "NONE" | "PENDING" | "APPROVED";
+}
+
+export interface ArtisanProductCreateInput {
+  title: string;
+  description?: string;
+  images?: string[];
+  made_on?: string | null;
+  materials: number;
+  hours: number;
+  rate: number;
+  ngo_cost: number;
+  shipping: number;
+  listed_price?: number | null;
+  save_as_draft?: boolean;
 }
 
 export interface ArtisanOrder {
@@ -148,6 +172,7 @@ export interface Product {
   title: string;
   description: string;
   images: string[];
+  media?: ProductMediaItem[];
   made_on?: string | null;
   materials: number;
   hours: number;
@@ -157,9 +182,24 @@ export interface Product {
   platform_fee: number;
   qr_token: string;
   status: ProductStatus;
+  archived_at?: string | null;
   labels: string[];
   verified_by: string | null;
   verified_on: string | null;
+}
+
+export interface ProductMediaItem {
+  id: string;
+  product_id?: string;
+  media_type: "image" | "video";
+  url: string;
+  content_type: string;
+  alt_text: string;
+  is_primary: boolean;
+  consent_status: ConsentStatus;
+  position: number;
+  status: "ACTIVE" | "ARCHIVED";
+  size_bytes?: number;
 }
 
 export interface Ngo {
@@ -279,6 +319,7 @@ export interface VerifyResult {
   product_id?: string | null;
   product_name?: string | null;
   product_images?: string[];
+  product_media?: ProductMediaItem[];
   product_craft_id?: string | null;
   made_on?: string | null;
   hours_worked?: number | null;
@@ -306,9 +347,12 @@ export interface NgoArtisan {
   village: string;
   craft_id: string;
   story: string;
+  years_experience?: number | null;
+  story_consent_status?: ConsentStatus;
+  photo_consent_status?: ConsentStatus;
   consent_status: ConsentStatus;
   endorsed_by: string | null;
-  status: "ACTIVE" | "SUSPENDED";
+  status: "ACTIVE" | "SUSPENDED" | "ARCHIVED";
   sample: boolean;
 }
 
@@ -319,6 +363,8 @@ export interface NgoProduct {
   title: string;
   description: string;
   images: string[];
+  media?: ProductMediaItem[];
+  made_on?: string | null;
   materials: number;
   hours: number;
   rate: number;
@@ -330,6 +376,7 @@ export interface NgoProduct {
   price_reason: string | null;
   qr_token: string;
   status: ProductStatus;
+  archived_at?: string | null;
   labels: string[];
   verified_by: string | null;
   verified_on: string | null;
@@ -355,6 +402,8 @@ export interface NgoProductCreateInput {
   ngo_cost: number;
   shipping: number;
   listed_price?: number | null;
+  made_on?: string | null;
+  save_as_draft?: boolean;
 }
 
 export interface NgoProductUpdateInput {
@@ -367,6 +416,8 @@ export interface NgoProductUpdateInput {
   ngo_cost?: number;
   shipping?: number;
   listed_price?: number | null;
+  made_on?: string | null;
+  save_as_draft?: boolean;
 }
 
 export interface NgoOrder {
@@ -401,6 +452,7 @@ export interface AdminQueue {
     name: string;
     region: string;
     status: string;
+    consent_status?: ConsentStatus;
   }>;
   products_all: AdminProductRecord[];
   artisan_accounts: Array<{
@@ -537,15 +589,79 @@ export interface AdminProductRecord {
   title?: string | null;
   description?: string | null;
   images?: string[] | null;
+  media?: ProductMediaItem[];
+  owner_ngo_id?: string | null;
+  archived_at?: string | null;
+  materials?: number | null;
   hours?: number | null;
   rate?: number | null;
+  ngo_cost?: number | null;
+  shipping?: number | null;
   listed_price?: number | null;
+  made_on?: string | null;
   price_review?: NgoProduct["price_review"] | null;
   qr_token?: string | null;
   price?: {
     components?: Partial<Record<keyof PriceComponents, number | null>> | null;
     total?: number | null;
   } | null;
+}
+
+export interface AdminArtisanRecord {
+  id: string;
+  display_name: string;
+  village: string;
+  ngo_id: string | null;
+  craft_id: string;
+  story: string;
+  years_experience: number | null;
+  status: "ACTIVE" | "PENDING" | "SUSPENDED" | "ARCHIVED";
+  archived_at: string | null;
+  consent_status: ConsentStatus;
+  story_consent_status: ConsentStatus;
+  photo_consent_status: ConsentStatus;
+  authorized_ngo_ids: string[];
+  has_account: boolean;
+}
+
+export interface AdminArtisanInput {
+  display_name: string;
+  village: string;
+  craft_id: string;
+  story: string;
+  years_experience: number | null;
+  ngo_id: string | null;
+}
+
+export interface AdminArtisanPatch {
+  display_name?: string;
+  village?: string;
+  craft_id?: string;
+  story?: string;
+  years_experience?: number | null;
+}
+
+export interface AdminNgoInput {
+  name: string;
+  region: string;
+}
+
+export interface AdminProductInput extends NgoProductCreateInput {
+  owner_ngo_id: string | null;
+}
+
+export interface AdminProductPatch {
+  title?: string;
+  description?: string;
+  images?: string[];
+  materials?: number;
+  hours?: number;
+  rate?: number;
+  ngo_cost?: number;
+  shipping?: number;
+  listed_price?: number | null;
+  made_on?: string | null;
+  save_as_draft?: boolean;
 }
 
 export interface AdminOverview {

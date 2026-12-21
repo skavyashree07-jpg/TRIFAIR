@@ -205,6 +205,12 @@ def init_db() -> None:
             "mfa_recovery_codes": "JSON",
             "mfa_last_code": "VARCHAR(12)",
         },
+        "product_media": {
+            "content_type": "VARCHAR(100) NOT NULL DEFAULT 'image/jpeg'",
+            "position": "INTEGER NOT NULL DEFAULT 0",
+            "status": "VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'",
+            "size_bytes": "INTEGER NOT NULL DEFAULT 0",
+        },
     }
     inspector = inspect(engine)
     for table, additions in migrations.items():

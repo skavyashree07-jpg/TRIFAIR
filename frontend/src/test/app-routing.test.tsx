@@ -23,10 +23,18 @@ describe("App routing", () => {
       "/ngo-ai",
       "/admin-ai",
       "/image-recognition",
-      "/voice-assistant",
     ]) {
       expect(router.matchRoutes(path).at(-1)?.routeId).not.toBe(rootRouteId);
     }
+    expect(router.matchRoutes("/voice-assistant").at(-1)?.routeId).toBe(rootRouteId);
+  });
+
+  it("redirects /admin to the role-protected Admin dashboard", async () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+
+    await router.navigate({ to: "/admin" });
+
+    expect(router.state.location.pathname).toBe("/admin/dashboard");
   });
 
   it("matches public cart and saved routes", () => {

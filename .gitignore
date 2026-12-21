@@ -17,3 +17,6 @@ dist/
 *.db
 # Local backup archive
 /TRIFAIR_final.zip
+
+# Local uploaded media
+/backend/uploads/

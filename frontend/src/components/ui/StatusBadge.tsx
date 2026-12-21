@@ -25,6 +25,13 @@ export function StatusBadge({ status, className = "", showIcon = true }: StatusB
       patternStyle: string;
     }
   > = {
+    DRAFT: {
+      icon: Clock,
+      bgClass: "bg-muted",
+      borderClass: "border-border border-dashed",
+      textClass: "text-muted-foreground font-semibold",
+      patternStyle: "",
+    },
     VERIFIED: {
       icon: ShieldCheck,
       bgClass: "bg-success/15",

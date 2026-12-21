@@ -34,11 +34,44 @@ def artisan_out(a: Artisan) -> dict:
     }
 
 
-def product_out(p: Product, include_internal: bool = False) -> dict:
+def product_out(
+    p: Product,
+    include_internal: bool = False,
+    include_private_media: bool = False,
+) -> dict:
     res, effective = product_price(p)
+    media_items = [
+        item
+        for item in p.media_items
+        if (include_internal or item.status == "ACTIVE")
+        and (
+            include_internal
+            or include_private_media
+            or item.consent_status == "consented"
+        )
+    ]
+    images = list(p.images or [])
+    for item in media_items:
+        if item.media_type == "image" and item.status == "ACTIVE" and item.url not in images:
+            images.append(item.url)
     out = {
         "id": p.id, "artisan_id": p.artisan_id, "craft_id": p.craft_id, "title": p.title,
-        "description": p.description, "images": p.images, "materials": float(p.materials),
+        "description": p.description, "images": images, "materials": float(p.materials),
+        "media": [
+            {
+                "id": item.id,
+                "media_type": item.media_type,
+                "url": item.url,
+                "content_type": item.content_type,
+                "alt_text": item.alt_text,
+                "is_primary": item.is_primary,
+                "consent_status": item.consent_status,
+                "position": item.position,
+                "status": item.status,
+                "size_bytes": item.size_bytes,
+            }
+            for item in media_items
+        ],
         "hours": float(p.hours), "rate": float(p.rate), "ngo_cost": float(p.ngo_cost),
         "shipping": float(p.shipping), "platform_fee": float(p.platform_fee),
         "qr_token": p.qr_token, "status": p.status, "labels": p.labels,
@@ -47,7 +80,10 @@ def product_out(p: Product, include_internal: bool = False) -> dict:
     }
     if include_internal:
         out.update(listed_price=float(p.listed_price) if p.listed_price is not None else None,
-                   price_review=p.price_review, price_reason=p.price_reason)
+                   price_review=p.price_review, price_reason=p.price_reason,
+                   archived_at=p.archived_at)
+    elif include_private_media:
+        out["archived_at"] = p.archived_at
     return out
 
 

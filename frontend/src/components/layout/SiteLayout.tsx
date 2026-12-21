@@ -1,7 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { Download, Heart, LogIn, LogOut, Menu, Settings2, ShoppingCart, X } from "lucide-react";
+import {
+  Download,
+  Heart,
+  LayoutDashboard,
+  LogIn,
+  LogOut,
+  Menu,
+  Settings2,
+  ShoppingCart,
+  X,
+} from "lucide-react";
 import { setLanguage, syncClientLanguage, type Lang } from "@/i18n";
 import { useDisplaySettings, type DisplaySettings } from "@/lib/display-settings";
 import { useAuth } from "@/lib/auth";
@@ -12,14 +22,16 @@ import { cartProductCount, useCart, useSavedProducts } from "@/lib/commerce-stor
 const NAV = [
   { to: "/", key: "nav.home" },
   { to: "/shop", key: "nav.shop" },
-  { to: "/heritage-guide", key: "nav.heritage" },
   { to: "/verify", key: "nav.verify" },
   { to: "/about", key: "nav.about" },
   { to: "/operations", key: "nav.workspace" },
   { to: "/help", key: "nav.help" },
 ] as const;
 
-const btn = "tap inline-flex items-center justify-center gap-2 rounded-md px-3 text-sm font-medium";
+const btn =
+  "tap inline-flex h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium transition-[color,background-color,border-color,transform] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
+const actionLink =
+  "tap inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-border bg-card/60 px-3 text-sm font-medium text-foreground transition-[color,background-color,border-color,transform] hover:border-primary/40 hover:bg-secondary active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
 
 type InstallPrompt = Event & {
   prompt: () => Promise<void>;
@@ -29,7 +41,11 @@ type InstallPrompt = Event & {
 export function LanguageSwitcher() {
   const { t, i18n } = useTranslation();
   return (
-    <div role="group" aria-label={t("lang.label")} className="flex rounded-md border border-input">
+    <div
+      role="group"
+      aria-label={t("lang.label")}
+      className="flex h-11 overflow-hidden rounded-lg border border-input bg-card/60"
+    >
       {(["en", "hi"] as Lang[]).map((l) => (
         <button
           key={l}
@@ -37,7 +53,7 @@ export function LanguageSwitcher() {
           lang={l}
           aria-pressed={i18n.language === l}
           onClick={() => setLanguage(l)}
-          className={`${btn} ${i18n.language === l ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted"}`}
+          className={`${btn} rounded-none px-2.5 ${i18n.language === l ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted"}`}
         >
           {t(`lang.${l}`)}
         </button>
@@ -78,6 +94,7 @@ function Choice<K extends keyof DisplaySettings>({
 
 export function DisplayMenu() {
   const { t } = useTranslation();
+  const menuId = useId();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -107,16 +124,16 @@ export function DisplayMenu() {
         ref={trigger}
         type="button"
         aria-expanded={open}
-        aria-controls="display-menu"
+        aria-controls={menuId}
         aria-label={t("settings.open")}
         onClick={() => setOpen((o) => !o)}
-        className={`${btn} border border-input hover:bg-muted`}
+        className={`${btn} border border-border bg-card/60 hover:bg-secondary`}
       >
         <Settings2 aria-hidden className="size-5" />
       </button>
       {open && (
         <div
-          id="display-menu"
+          id={menuId}
           role="dialog"
           aria-label={t("settings.open")}
           className="absolute right-0 z-50 mt-2 w-72 space-y-4 rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-lg"
@@ -172,13 +189,15 @@ export function DisplayMenu() {
 
 export function SiteLayout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
-  const isManagementPortal =
-    pathname.startsWith("/admin/") || pathname.startsWith("/ngo/");
+  const isManagementPortal = pathname.startsWith("/admin/") || pathname.startsWith("/ngo/");
   const { t } = useTranslation();
   const { session, logout } = useAuth();
   const cart = useCart();
   const saved = useSavedProducts();
+  const cartCount = cartProductCount(cart);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const previousPath = useRef(pathname);
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null);
   const [showInstallOption, setShowInstallOption] = useState(false);
   const [installHelp, setInstallHelp] = useState(false);
@@ -202,6 +221,25 @@ export function SiteLayout({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("beforeinstallprompt", onInstall);
   }, []);
 
+  useEffect(() => {
+    if (previousPath.current !== pathname) {
+      previousPath.current = pathname;
+      setMenuOpen(false);
+    }
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        menuButton.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen]);
+
   async function installApp() {
     if (!installPrompt) {
       setInstallHelp((visible) => !visible);
@@ -217,54 +255,109 @@ export function SiteLayout({ children }: { children: ReactNode }) {
     }
   }
 
-  const navLinks = (onClick?: () => void) =>
-    [
-      ...NAV.map((n) => (
+  const navLinks = (onClick?: () => void, mobile = false) =>
+    NAV.map((item) => (
       <Link
-        key={n.to}
-        to={n.to}
+        key={item.to}
+        to={item.to}
         onClick={onClick}
-        activeOptions={{ exact: n.to === "/" }}
-        className="tap inline-flex items-center rounded-md px-3 font-medium text-foreground hover:bg-muted data-[status=active]:underline data-[status=active]:decoration-accent data-[status=active]:decoration-4 data-[status=active]:underline-offset-8"
+        activeOptions={{ exact: item.to === "/" }}
+        className={`tap inline-flex h-11 items-center rounded-lg px-3 font-medium text-foreground transition-[color,background-color,transform] hover:bg-secondary active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 data-[status=active]:bg-secondary data-[status=active]:text-secondary-foreground ${
+          mobile ? "w-full justify-start" : "whitespace-nowrap"
+        }`}
       >
-        {t(n.key)}
+        {t(item.key)}
       </Link>
-      )),
-      (
-        <Link
-          key="saved"
-          to="/saved"
-          onClick={onClick}
-          className="tap inline-flex items-center gap-1.5 rounded-md px-3 font-medium text-foreground hover:bg-muted"
-          aria-label={`Saved crafts${saved.length ? ` (${saved.length})` : ""}`}
-        >
-          <Heart aria-hidden className="size-4" />
-          <span>Saved{saved.length ? ` ${saved.length}` : ""}</span>
-        </Link>
-      ),
-      (
-        <Link
-          key="cart"
-          to="/cart"
-          onClick={onClick}
-          className="tap inline-flex items-center gap-1.5 rounded-md px-3 font-medium text-foreground hover:bg-muted"
-          aria-label={`Cart${cartProductCount(cart) ? ` (${cartProductCount(cart)})` : ""}`}
-        >
-          <ShoppingCart aria-hidden className="size-4" />
-          <span>Cart{cartProductCount(cart) ? ` ${cartProductCount(cart)}` : ""}</span>
-        </Link>
-      ),
-      session && (
-        <Link
-          key="dashboard"
-          to={getDashboardPath(session.role)}
-          onClick={onClick}
-          className="tap inline-flex items-center rounded-md px-3 font-medium text-foreground hover:bg-muted"
-        >
-          {getDashboardLabel(session.role)}
-        </Link>
-      ),
-    ];
+    ));
+
+  const commerceLinks = (onClick?: () => void) => (
+    <>
+      <Link
+        to="/saved"
+        onClick={onClick}
+        className={actionLink}
+        aria-label={`${t("nav.saved")}${saved.length ? ` (${saved.length})` : ""}`}
+        title={t("nav.saved")}
+      >
+        <Heart aria-hidden className="size-4 shrink-0" />
+        <span>{t("nav.saved")}</span>
+        {saved.length > 0 && (
+          <span className="rounded-full bg-secondary px-1.5 text-xs tabular-nums text-secondary-foreground">
+            {saved.length}
+          </span>
+        )}
+      </Link>
+      <Link
+        to="/cart"
+        onClick={onClick}
+        className={actionLink}
+        aria-label={t("cart.open", { count: cartCount })}
+        title={t("nav.cart")}
+      >
+        <ShoppingCart aria-hidden className="size-4 shrink-0" />
+        <span>{t("nav.cart")}</span>
+        {cartCount > 0 && (
+          <span className="rounded-full bg-secondary px-1.5 text-xs tabular-nums text-secondary-foreground">
+            {cartCount}
+          </span>
+        )}
+      </Link>
+    </>
+  );
+
+  const dashboardLink = (onClick?: () => void) =>
+    session ? (
+      <Link
+        to={getDashboardPath(session.role)}
+        onClick={onClick}
+        className={`${actionLink} border-primary/20 bg-secondary/60 text-secondary-foreground`}
+      >
+        <LayoutDashboard aria-hidden className="size-4 shrink-0" />
+        <span>{getDashboardLabel(session.role)}</span>
+      </Link>
+    ) : null;
+
+  const installAction = (mobile = false) =>
+    showInstallOption ? (
+      <button
+        type="button"
+        onClick={() => void installApp()}
+        aria-label={t("pwa.install")}
+        title={t("pwa.install")}
+        className={actionLink}
+      >
+        <Download aria-hidden className="size-4 shrink-0" />
+        <span className={mobile ? "" : "hidden 2xl:inline"}>{t("pwa.install")}</span>
+      </button>
+    ) : null;
+
+  const accountAction = (onClick?: () => void, mobile = false) =>
+    session ? (
+      <button
+        type="button"
+        onClick={() => {
+          onClick?.();
+          logout();
+        }}
+        className={actionLink}
+        aria-label="Sign out"
+        title="Sign out"
+      >
+        <LogOut aria-hidden className="size-4 shrink-0" />
+        <span className={mobile ? "" : "hidden 2xl:inline"}>Sign out</span>
+      </button>
+    ) : (
+      <Link
+        to="/login"
+        onClick={onClick}
+        className={actionLink}
+        aria-label="Sign in"
+        title="Sign in"
+      >
+        <LogIn aria-hidden className="size-4 shrink-0" />
+        <span className={mobile ? "" : "hidden 2xl:inline"}>Sign in</span>
+      </Link>
+    );
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -280,100 +373,76 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       >
         {t("banner")}
       </div>
-      {!isManagementPortal && <header className="border-b border-border bg-background">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2">
-          <Link
-            to="/"
-            className="tap flex items-center gap-2 rounded-md"
-            aria-label={t("brand.name")}
-          >
-            <Logo className="size-10" />
-            <span className="font-heading text-2xl text-foreground">{t("brand.name")}</span>
-          </Link>
-          <nav aria-label={t("nav.label")} className="ml-4 hidden gap-1 md:flex">
-            {navLinks()}
-          </nav>
-          <div className="ml-auto flex items-center gap-2">
-            {showInstallOption && (
-              <button
-                type="button"
-                onClick={() => void installApp()}
-                className={`${btn} border border-input hover:bg-muted`}
-              >
-                <Download aria-hidden className="size-4" />
-                <span>{t("pwa.install")}</span>
-              </button>
-            )}
+      {!isManagementPortal && (
+        <header className="site-header sticky top-0 z-40 border-b border-border bg-background/95 shadow-sm backdrop-blur">
+          <div className="mx-auto flex min-h-[76px] max-w-screen-2xl items-center gap-3 px-4 py-3 xl:gap-4 xl:px-6 2xl:px-8">
             <Link
-              to="/wishlist"
-              aria-label={t("wishlist.title")}
-              className={`${btn} border border-input hover:bg-muted`}
+              to="/"
+              className="tap flex shrink-0 items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              aria-label={t("brand.name")}
             >
-              <Heart aria-hidden className="size-4" />
-              <span className="hidden sm:inline">{t("wishlist.title")}</span>
+              <Logo className="size-9" />
+              <span className="font-heading text-[1.35rem] font-semibold tracking-tight text-foreground">
+                {t("brand.name")}
+              </span>
             </Link>
-            <Link
-              to="/cart"
-              aria-label={t("cart.open", { count: cartProductCount(cart) })}
-              className="tap inline-flex items-center gap-1.5 rounded-md border border-input px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
-            >
-              <ShoppingCart aria-hidden className="size-4" />
-              <span>{cartProductCount(cart)}</span>
-            </Link>
-            <LanguageSwitcher />
-            <DisplayMenu />
-            {session ? (
+            <nav aria-label={t("nav.label")} className="ml-2 hidden items-center gap-0.5 xl:flex">
+              {navLinks()}
+            </nav>
+            <div className="ml-auto hidden shrink-0 items-center gap-1 xl:flex 2xl:gap-1.5">
+              {commerceLinks()}
+              {dashboardLink()}
+              {installAction()}
+              <LanguageSwitcher />
+              <DisplayMenu />
+              {accountAction()}
+            </div>
+            <div className="ml-auto xl:hidden">
               <button
+                ref={menuButton}
                 type="button"
-                onClick={logout}
-                className={`${btn} border border-input hover:bg-muted`}
-                aria-label="Sign out"
+                className={`${btn} border border-border bg-card/60 hover:bg-secondary`}
+                aria-expanded={menuOpen}
+                aria-controls="mobile-nav"
+                aria-label={menuOpen ? t("nav.closeMenu") : t("nav.menu")}
+                onClick={() => setMenuOpen((o) => !o)}
               >
-                <LogOut aria-hidden className="size-4" />
-                <span className="hidden lg:inline">Sign out</span>
+                {menuOpen ? (
+                  <X aria-hidden className="size-5" />
+                ) : (
+                  <Menu aria-hidden className="size-5" />
+                )}
               </button>
-            ) : (
-              <Link
-                to="/login"
-                className={`${btn} border border-input hover:bg-muted`}
-                aria-label="Sign in"
-              >
-                <LogIn aria-hidden className="size-4" />
-                <span className="hidden lg:inline">Sign in</span>
-              </Link>
-            )}
-            <button
-              type="button"
-              className={`${btn} border border-input md:hidden`}
-              aria-expanded={menuOpen}
-              aria-controls="mobile-nav"
-              aria-label={menuOpen ? t("nav.closeMenu") : t("nav.menu")}
-              onClick={() => setMenuOpen((o) => !o)}
-            >
-              {menuOpen ? (
-                <X aria-hidden className="size-5" />
-              ) : (
-                <Menu aria-hidden className="size-5" />
-              )}
-            </button>
+            </div>
           </div>
-        </div>
-        {menuOpen && (
-          <nav
+          <div
             id="mobile-nav"
-            aria-label={t("nav.label")}
-            className="flex flex-col border-t border-border px-4 py-2 md:hidden"
+            hidden={!menuOpen}
+            className="border-t border-border bg-background px-4 pb-4 pt-3 xl:hidden"
           >
-            {navLinks(() => setMenuOpen(false))}
-          </nav>
-        )}
-        {installHelp && (
-          <p role="status" className="mx-auto max-w-6xl px-4 pb-3 text-sm text-muted-foreground">
-            {t("pwa.installHelp")}
-          </p>
-        )}
-        <div className="motif-band" aria-hidden />
-      </header>}
+            <nav aria-label={t("nav.label")} className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+              {navLinks(() => setMenuOpen(false), true)}
+            </nav>
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+              {commerceLinks(() => setMenuOpen(false))}
+              {dashboardLink(() => setMenuOpen(false))}
+              {installAction(true)}
+              <LanguageSwitcher />
+              <DisplayMenu />
+              {accountAction(() => setMenuOpen(false), true)}
+            </div>
+          </div>
+          {installHelp && (
+            <p
+              role="status"
+              className="mx-auto max-w-screen-2xl px-4 pb-3 text-sm text-muted-foreground"
+            >
+              {t("pwa.installHelp")}
+            </p>
+          )}
+          <div className="motif-band" aria-hidden />
+        </header>
+      )}
       {isManagementPortal ? (
         <div id="main" tabIndex={-1} className="flex-1 focus:outline-none">
           {children}
@@ -387,50 +456,49 @@ export function SiteLayout({ children }: { children: ReactNode }) {
           {children}
         </main>
       )}
-      {!isManagementPortal && <footer className="border-t border-border bg-muted">
-        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 md:flex-row md:items-center md:justify-between">
-          <p className="text-sm text-muted-foreground">{t("footer.note")}</p>
-          <nav aria-label={t("footer.links")} className="flex flex-wrap gap-1">
-            {(
-              [
-                "culture",
-                "artisans",
-                "fair-price",
-                "stories",
-                "about",
-                "methodology",
-                "sources",
-                "consent",
-                "privacy",
-                "help",
-                "report",
-                "image-recognition",
-                "voice-assistant",
-              ] as const
-            ).map((k) => (
-              <Link
-                key={k}
-                to={`/${k}` as never}
-                className="tap inline-flex items-center rounded-md px-3 text-sm text-foreground underline-offset-4 hover:underline"
-              >
-                {k === "culture"
-                  ? t("nav.culture")
-                  : k === "artisans"
-                    ? t("nav.artisans")
-                    : k === "fair-price"
-                      ? t("nav.fairPrice")
-                      : k === "stories"
-                        ? t("nav.stories")
-                        : k === "image-recognition"
-                          ? "Image recognition"
-                          : k === "voice-assistant"
-                            ? "Voice assistant"
+      {!isManagementPortal && (
+        <footer className="border-t border-border bg-muted">
+          <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 md:flex-row md:items-center md:justify-between">
+            <p className="text-sm text-muted-foreground">{t("footer.note")}</p>
+            <nav aria-label={t("footer.links")} className="flex flex-wrap gap-1">
+              {(
+                [
+                  "culture",
+                  "artisans",
+                  "fair-price",
+                  "stories",
+                  "about",
+                  "methodology",
+                  "sources",
+                  "consent",
+                  "privacy",
+                  "help",
+                  "report",
+                  "image-recognition",
+                ] as const
+              ).map((k) => (
+                <Link
+                  key={k}
+                  to={`/${k}` as never}
+                  className="tap inline-flex items-center rounded-md px-3 text-sm text-foreground underline-offset-4 hover:underline"
+                >
+                  {k === "culture"
+                    ? t("nav.culture")
+                    : k === "artisans"
+                      ? t("nav.artisans")
+                      : k === "fair-price"
+                        ? t("nav.fairPrice")
+                        : k === "stories"
+                          ? t("nav.stories")
+                          : k === "image-recognition"
+                            ? "Image recognition"
                             : t(`footer.${k}`)}
-              </Link>
-            ))}
-          </nav>
-        </div>
-      </footer>}
+                </Link>
+              ))}
+            </nav>
+          </div>
+        </footer>
+      )}
     </div>
   );
 }

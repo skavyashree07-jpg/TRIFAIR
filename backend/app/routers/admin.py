@@ -29,12 +29,19 @@ from ..models import (
     PaymentEvent,
     PayoutLedger,
     Product,
+    ProductMedia,
     Report,
     ScanLog,
     User,
 )
 from ..security import hash_password
 from .. import qr
+from ..product_creation import (
+    ProductDetailsIn,
+    ProductPatchIn,
+    create_product_record,
+    update_product_record,
+)
 from ..removal_targets import (
     LAKSHMI_ARTISAN_IDS,
     LAKSHMI_CONFIRMATION_PHRASE,
@@ -591,13 +598,343 @@ def products(_: User = Depends(require_admin), db: Session = Depends(get_db)):
     return [product_out(product, include_internal=True) for product in rows]
 
 
+class AdminArtisanIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str = Field(min_length=1, max_length=120)
+    village: str = Field(min_length=1, max_length=120)
+    craft_id: str = Field(min_length=1, max_length=40)
+    story: str = Field(default="", max_length=4000)
+    years_experience: int | None = Field(default=None, ge=0, le=100)
+    ngo_id: str | None = Field(default=None, max_length=40)
+
+    @field_validator("display_name", "village")
+    @classmethod
+    def require_identity_fields(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("This field cannot be blank")
+        return value
+
+    @field_validator("story")
+    @classmethod
+    def normalize_story(cls, value: str) -> str:
+        return value.strip()
+
+
+class AdminArtisanPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    village: str | None = Field(default=None, min_length=1, max_length=120)
+    craft_id: str | None = Field(default=None, max_length=40)
+    story: str | None = Field(default=None, max_length=4000)
+    years_experience: int | None = Field(default=None, ge=0, le=100)
+
+    @field_validator("display_name", "village", "craft_id", mode="before")
+    @classmethod
+    def normalize_required_fields(cls, value):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("This field cannot be blank")
+        return value.strip()
+
+    @field_validator("story", mode="before")
+    @classmethod
+    def normalize_story(cls, value):
+        if not isinstance(value, str):
+            raise ValueError("Story must be text")
+        return value.strip()
+
+
+@router.post("/artisans", status_code=201)
+def create_admin_artisan(
+    body: AdminArtisanIn,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if db.get(Craft, body.craft_id) is None:
+        raise HTTPException(422, "Unknown craft_id")
+    if body.ngo_id is not None:
+        ngo = db.get(NGO, body.ngo_id)
+        if ngo is None or ngo.status != "ACTIVE":
+            raise HTTPException(422, "An active NGO is required for an NGO-managed Artisan")
+    artisan = Artisan(
+        id=new_id("art"),
+        ngo_id=body.ngo_id,
+        display_name=body.display_name,
+        village=body.village,
+        craft_id=body.craft_id,
+        story=body.story,
+        years_experience=body.years_experience,
+        consent_status="pending",
+        story_consent_status="pending",
+        photo_consent_status="pending",
+        status="ACTIVE",
+        sample=False,
+    )
+    db.add(artisan)
+    audit.append(
+        db,
+        admin.username,
+        "admin",
+        "artisan_profile_created",
+        "artisan",
+        artisan.id,
+        {
+            "ngo_id": artisan.ngo_id,
+            "craft_id": artisan.craft_id,
+            "consent_status": "pending",
+        },
+    )
+    db.commit()
+    return {
+        "id": artisan.id,
+        "ngo_id": artisan.ngo_id,
+        "display_name": artisan.display_name,
+        "village": artisan.village,
+        "craft_id": artisan.craft_id,
+        "story": "",
+        "years_experience": artisan.years_experience,
+        "consent_status": artisan.consent_status,
+        "story_consent_status": artisan.story_consent_status,
+        "photo_consent_status": artisan.photo_consent_status,
+        "status": artisan.status,
+        "sample": artisan.sample,
+        "has_account": False,
+    }
+
+
+@router.patch("/artisans/{artisan_id}")
+def update_admin_artisan(
+    artisan_id: str,
+    body: AdminArtisanPatch,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    artisan = db.get(Artisan, artisan_id)
+    if artisan is None:
+        raise HTTPException(404, "Artisan profile not found")
+    if artisan.archived_at is not None or artisan.status == "ARCHIVED":
+        raise HTTPException(409, "Archived Artisan profiles cannot be edited")
+    changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(422, "At least one editable Artisan field is required")
+    if "craft_id" in changes and changes["craft_id"] != artisan.craft_id:
+        if db.get(Craft, changes["craft_id"]) is None:
+            raise HTTPException(422, "Unknown craft_id")
+        if db.scalar(select(Product.id).where(Product.artisan_id == artisan.id).limit(1)):
+            raise HTTPException(
+                409,
+                "Artisan craft cannot be changed while products are linked. Review product links individually first.",
+            )
+    changed_fields = [
+        field for field, value in changes.items() if getattr(artisan, field) != value
+    ]
+    if not changed_fields:
+        return {"id": artisan.id, "updated": False}
+    for field in changed_fields:
+        setattr(artisan, field, changes[field])
+    if "story" in changed_fields:
+        artisan.story_consent_status = "pending"
+    audit.append(
+        db,
+        admin.username,
+        "admin",
+        "artisan_profile_updated",
+        "artisan",
+        artisan.id,
+        {
+            "updated_fields": changed_fields,
+            "story_consent_reset": "story" in changed_fields,
+        },
+    )
+    db.commit()
+    return {"id": artisan.id, "updated": True}
+
+
+class AdminNgoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=160)
+    region: str = Field(min_length=1, max_length=120)
+
+    @field_validator("name", "region")
+    @classmethod
+    def require_nonempty_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("This field cannot be blank")
+        return value
+
+
+class AdminNgoPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    region: str | None = Field(default=None, min_length=1, max_length=120)
+
+    @field_validator("name", "region", mode="before")
+    @classmethod
+    def require_nonempty_text(cls, value):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("This field cannot be blank")
+        return value.strip()
+
+
+@router.post("/ngos", status_code=201)
+def create_admin_ngo(
+    body: AdminNgoIn,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    ngo = NGO(
+        id=new_id("ngo"),
+        name=body.name,
+        region=body.region,
+        consent_status="pending",
+        status="PENDING",
+        sample=False,
+    )
+    db.add(ngo)
+    audit.append(
+        db,
+        admin.username,
+        "admin",
+        "ngo_created",
+        "ngo",
+        ngo.id,
+        {"status": "PENDING", "consent_status": "pending"},
+    )
+    db.commit()
+    return {
+        "id": ngo.id,
+        "name": ngo.name,
+        "region": ngo.region,
+        "consent_status": ngo.consent_status,
+        "status": ngo.status,
+    }
+
+
+@router.patch("/ngos/{ngo_id}")
+def update_admin_ngo(
+    ngo_id: str,
+    body: AdminNgoPatch,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    ngo = db.get(NGO, ngo_id)
+    if ngo is None:
+        raise HTTPException(404, "NGO not found")
+    changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(422, "At least one editable NGO field is required")
+    changed_fields = [
+        field for field, value in changes.items() if getattr(ngo, field) != value
+    ]
+    if not changed_fields:
+        return {"id": ngo.id, "updated": False}
+    for field in changed_fields:
+        setattr(ngo, field, changes[field])
+    audit.append(
+        db,
+        admin.username,
+        "admin",
+        "ngo_updated",
+        "ngo",
+        ngo.id,
+        {"updated_fields": changed_fields},
+    )
+    db.commit()
+    return {"id": ngo.id, "updated": True}
+
+
+class AdminProductIn(ProductDetailsIn):
+    artisan_id: str = Field(min_length=1, max_length=40)
+    craft_id: str = Field(min_length=1, max_length=40)
+    owner_ngo_id: str | None = Field(default=None, max_length=40)
+
+
+@router.post("/products", status_code=201)
+def create_admin_product(
+    body: AdminProductIn,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    artisan = db.get(Artisan, body.artisan_id)
+    if artisan is None or artisan.status != "ACTIVE" or artisan.archived_at is not None:
+        raise HTTPException(404, "Active Artisan profile not found")
+    if body.craft_id != artisan.craft_id:
+        raise HTTPException(422, "Product craft must match the Artisan profile")
+    owner_ngo_id = body.owner_ngo_id or artisan.ngo_id
+    if owner_ngo_id is None:
+        raise HTTPException(422, "Select an active NGO authorized to manage this Artisan")
+    ngo = db.get(NGO, owner_ngo_id)
+    if ngo is None or ngo.status != "ACTIVE":
+        raise HTTPException(422, "Active NGO not found")
+    if not ngo_can_manage_artisan(db, ngo.id, artisan):
+        raise HTTPException(403, "The selected NGO is not authorized to manage this Artisan")
+    return create_product_record(
+        artisan,
+        body.craft_id,
+        body,
+        admin.username,
+        "admin",
+        db,
+        owner_ngo_id=owner_ngo_id,
+    )
+
+
+@router.patch("/products/{product_id}")
+def update_admin_product(
+    product_id: str,
+    body: ProductPatchIn,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(404, "Product not found")
+    if product.status == "REVOKED" or product.archived_at is not None:
+        raise HTTPException(409, "Revoked or archived products cannot be edited")
+    return update_product_record(
+        product,
+        body.model_dump(exclude_unset=True),
+        admin.username,
+        "admin",
+        db,
+    )
+
+
 @router.get("/artisans")
 def artisans_for_account_setup(_: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return [
-        {"id": a.id, "display_name": a.display_name, "ngo_id": a.ngo_id, "craft_id": a.craft_id, "consent_status": a.consent_status,
-         "has_account": db.scalar(select(User.id).where(User.artisan_id == a.id)) is not None}
-        for a in db.scalars(select(Artisan).order_by(Artisan.display_name))
-    ]
+    records = []
+    for artisan in db.scalars(select(Artisan).order_by(Artisan.display_name)):
+        records.append({
+            "id": artisan.id,
+            "display_name": artisan.display_name,
+            "village": artisan.village,
+            "ngo_id": artisan.ngo_id,
+            "craft_id": artisan.craft_id,
+            "story": artisan.story if artisan.story_consent_status == "consented" else "",
+            "years_experience": artisan.years_experience,
+            "status": artisan.status,
+            "archived_at": artisan.archived_at,
+            "consent_status": artisan.consent_status,
+            "story_consent_status": artisan.story_consent_status,
+            "photo_consent_status": artisan.photo_consent_status,
+            "authorized_ngo_ids": list(
+                db.scalars(
+                    select(ArtisanNGORelationship.ngo_id).where(
+                        ArtisanNGORelationship.artisan_id == artisan.id,
+                        ArtisanNGORelationship.status == "ACTIVE",
+                    )
+                )
+            ),
+            "has_account": db.scalar(
+                select(User.id).where(User.artisan_id == artisan.id)
+            ) is not None,
+        })
+    return records
 
 
 class ArtisanAccountIn(BaseModel):
@@ -900,6 +1237,17 @@ def approve(target_id: str, body: ApproveIn, admin: User = Depends(require_admin
             raise HTTPException(422, "The NGO is not active and consented")
         if craft is None or craft.consent_status != "consented":
             raise HTTPException(422, "Craft consent is not recorded as consented")
+        unconsented_media = db.scalar(
+            select(ProductMedia.id)
+            .where(
+                ProductMedia.product_id == p.id,
+                ProductMedia.status == "ACTIVE",
+                ProductMedia.consent_status != "consented",
+            )
+            .limit(1)
+        )
+        if unconsented_media is not None:
+            raise HTTPException(422, "Product media consent is not recorded as consented")
         detail = {"checklist": body.checklist}
         if p.price_review == "PENDING":
             if not body.reason or len(body.reason.strip()) < 10:

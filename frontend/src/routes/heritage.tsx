@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, BookOpen, Layers, MapPin } from "lucide-react";
+import { BookOpen, Layers, MapPin } from "lucide-react";
 import {
   getApprovedCulturalKnowledge,
   getHeritageCrafts,
@@ -179,14 +179,6 @@ export function HeritagePage() {
                   {craft.history}
                 </p>
                 <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
-                  <Link
-                    to="/culture/$id"
-                    params={{ id: craft.id }}
-                    className="tap inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground"
-                  >
-                    Explore craft
-                    <ArrowRight className="size-4" aria-hidden />
-                  </Link>
                   <Link
                     to="/shop"
                     search={{ craft: craft.id }}

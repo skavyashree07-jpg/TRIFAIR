@@ -15,7 +15,7 @@ from .db import SessionLocal, init_db
 from .models import Craft, User
 from .security import hash_password
 from .routers import (
-    admin, ai, artisan, auth, heritage, intelligence, ngo, offline,
+    admin, ai, artisan, auth, heritage, intelligence, media, ngo, offline,
     operations, orders, passport, price, public, verify, cultural,
 )
 
@@ -80,11 +80,11 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.add_middleware(
-    CORSMiddleware, allow_origins=get_settings().cors_origins, allow_methods=["GET", "POST", "PATCH"],
+    CORSMiddleware, allow_origins=get_settings().cors_origins, allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-Signature"],
 )
 for r in (public.router, price.router, verify.router, auth.router, orders.router, ngo.router, admin.router,
-          artisan.router, operations.router, ai.router, passport.router, heritage.router,
+          artisan.router, media.router, operations.router, ai.router, passport.router, heritage.router,
           intelligence.router, offline.router, cultural.router, vault_router):
     app.include_router(r)
 

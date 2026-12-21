@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import re
-from datetime import date
-from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -15,7 +13,12 @@ from ..db import get_db
 from ..deps import new_id, require_ngo
 from ..models import Artisan, Craft, ListingSubmission, Order, PayoutLedger, Product, User
 from ..pricing import PricingError, calculate_price, check_listing, platform_fee_for, to_decimal
-from ..product_creation import ProductDetailsIn, create_product_record, validate_product_images
+from ..product_creation import (
+    ProductDetailsIn,
+    ProductPatchIn,
+    create_product_record,
+    update_product_record,
+)
 from ..relationships import (
     ngo_artisan_access,
     ngo_can_manage_artisan,
@@ -64,6 +67,74 @@ def my_artisans(user: User = Depends(require_ngo), db: Session = Depends(get_db)
     ]
 
 
+class ArtisanPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    village: str | None = Field(default=None, min_length=1, max_length=120)
+    story: str | None = Field(default=None, max_length=4000)
+    years_experience: int | None = Field(default=None, ge=0, le=100)
+
+    @field_validator("display_name", "village", mode="before")
+    @classmethod
+    def reject_blank_identity_fields(cls, value):
+        if value is None or not value.strip():
+            raise ValueError("This field cannot be blank")
+        return value.strip()
+
+    @field_validator("story", mode="before")
+    @classmethod
+    def reject_null_story(cls, value):
+        if value is None:
+            raise ValueError("Story cannot be null")
+        return value.strip()
+
+
+@router.patch("/artisans/{artisan_id}")
+def update_artisan(
+    artisan_id: str,
+    body: ArtisanPatch,
+    user: User = Depends(require_ngo),
+    db: Session = Depends(get_db),
+):
+    artisan = db.scalar(
+        select(Artisan).where(
+            Artisan.id == artisan_id,
+            Artisan.archived_at.is_(None),
+            ngo_artisan_access(user.ngo_id),
+        )
+    )
+    if artisan is None:
+        raise HTTPException(404, "Artisan profile not found")
+    changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(422, "At least one editable Artisan field is required")
+    changed_fields = [
+        field for field, value in changes.items() if getattr(artisan, field) != value
+    ]
+    if not changed_fields:
+        return artisan_out(artisan)
+    for field in changed_fields:
+        setattr(artisan, field, changes[field])
+    if "story" in changed_fields:
+        artisan.story_consent_status = "pending"
+    audit.append(
+        db,
+        user.username,
+        "ngo",
+        "artisan_profile_updated",
+        "artisan",
+        artisan.id,
+        {
+            "updated_fields": changed_fields,
+            "story_consent_reset": "story" in changed_fields,
+        },
+    )
+    db.commit()
+    db.refresh(artisan)
+    return artisan_out(artisan)
+
+
 class ProductIn(ProductDetailsIn):
     artisan_id: str
     craft_id: str
@@ -93,44 +164,10 @@ def create_product(body: ProductIn, user: User = Depends(require_ngo), db: Sessi
     )
 
 
-class ProductPatch(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    title: str | None = Field(default=None, min_length=1, max_length=160)
-    description: str | None = Field(default=None, max_length=4000)
-    images: list[str] | None = Field(default=None, max_length=12)
-    materials: float | None = Field(default=None, ge=0)
-    hours: float | None = Field(default=None, ge=0)
-    rate: float | None = Field(default=None, ge=0)
-    ngo_cost: float | None = Field(default=None, ge=0)
-    shipping: float | None = Field(default=None, ge=0)
-    listed_price: float | None = Field(default=None, ge=0)
-
-    @field_validator("title", "description", "images", "materials", "hours", "rate", "ngo_cost", "shipping")
-    @classmethod
-    def reject_null_values(cls, value):
-        if value is None:
-            raise ValueError("This field cannot be null")
-        return value
-
-    @field_validator("title")
-    @classmethod
-    def title_must_not_be_blank(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("title must not be blank")
-        return value
-
-    @field_validator("images")
-    @classmethod
-    def validate_images(cls, images: list[str] | None) -> list[str] | None:
-        return validate_product_images(images) if images is not None else images
-
-
 @router.patch("/products/{product_id}")
 def update_product(
     product_id: str,
-    body: ProductPatch,
+    body: ProductPatchIn,
     user: User = Depends(require_ngo),
     db: Session = Depends(get_db),
 ):
@@ -139,72 +176,15 @@ def update_product(
         raise HTTPException(404, "Product not found")
     if product.status == "REVOKED":
         raise HTTPException(409, "Revoked products cannot be edited")
-
-    changes = body.model_dump(exclude_unset=True)
-    if not changes:
-        return product_out(product, include_internal=True)
-
-    changed_fields = [
-        name for name, value in changes.items()
-        if getattr(product, name) != value
-    ]
-    if not changed_fields:
-        return product_out(product, include_internal=True)
-
-    pricing_fields = {"materials", "hours", "rate", "ngo_cost", "shipping", "listed_price"}
-    price_changed = bool(pricing_fields.intersection(changed_fields))
-    for name in changed_fields:
-        if name not in pricing_fields:
-            setattr(product, name, changes[name])
-
-    if price_changed:
-        materials = changes.get("materials", product.materials)
-        hours = changes.get("hours", product.hours)
-        rate = changes.get("rate", product.rate)
-        ngo_cost = changes.get("ngo_cost", product.ngo_cost)
-        shipping = changes.get("shipping", product.shipping)
-        listed_price = changes.get(
-            "listed_price",
-            float(product.listed_price) if product.listed_price is not None else None,
-        )
-        try:
-            labour = calculate_price(materials, hours, rate, 0, 0, 0)
-            fee = platform_fee_for(
-                labour.artisan_share,
-                ngo_cost,
-                shipping,
-                get_settings().platform_fee_pct,
-            )
-            result = calculate_price(materials, hours, rate, ngo_cost, shipping, fee)
-            listing = check_listing(result, listed_price)
-        except PricingError as exc:
-            raise HTTPException(422, str(exc)) from None
-        product.materials = result.materials
-        product.hours = to_decimal(hours, "hours")
-        product.rate = to_decimal(rate, "rate")
-        product.ngo_cost = result.ngo
-        product.shipping = result.shipping
-        product.platform_fee = result.fee
-        product.listed_price = listing.effective_price if listing.below_minimum else None
-        product.price_review = "PENDING" if listing.below_minimum else "NONE"
-        product.price_reason = None
-
-    was_verified = product.status == "VERIFIED"
-    product.status = "PENDING"
-    product.verified_by = None
-    product.verified_on = None
-    product.labels = [label for label in product.labels if label != "NGO-verified"]
-    audit.append(
-        db,
+    if product.archived_at is not None:
+        raise HTTPException(409, "Archived products cannot be edited")
+    return update_product_record(
+        product,
+        body.model_dump(exclude_unset=True),
         user.username,
         "ngo",
-        "product_updated",
-        "product",
-        product.id,
-        {"updated_fields": changed_fields, "verification_reset": was_verified},
+        db,
     )
-    db.commit()
-    return product_out(product, include_internal=True)
 
 
 def _my_products_query(ngo_id: str):

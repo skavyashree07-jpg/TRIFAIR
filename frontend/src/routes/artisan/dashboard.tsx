@@ -1,6 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { LayoutDashboard, Package, ShoppingBag, UserRound, Wallet } from "lucide-react";
+import {
+  LayoutDashboard,
+  Package,
+  ShoppingBag,
+  Sparkles,
+  UserRound,
+  Wallet,
+} from "lucide-react";
 import "@/operations/operations.css";
 
 import {
@@ -128,12 +135,14 @@ export function ArtisanDashboardPage() {
   };
 
   const changeNgoRelationship = async (ngoId: string, decision: "grant" | "revoke") => {
-    const ngoName = eligibleNgos.find((ngo) => ngo.id === ngoId)?.name
-      ?? ngoRelationships.find((relationship) => relationship.ngo_id === ngoId)?.ngo_name
-      ?? ngoId;
-    const message = decision === "grant"
-      ? `Allow ${ngoName} to manage products for your profile, including related orders and payouts?`
-      : `Revoke ${ngoName}'s management access? Its products will no longer be publicly listed; existing records are retained.`;
+    const ngoName =
+      eligibleNgos.find((ngo) => ngo.id === ngoId)?.name ??
+      ngoRelationships.find((relationship) => relationship.ngo_id === ngoId)?.ngo_name ??
+      ngoId;
+    const message =
+      decision === "grant"
+        ? `Allow ${ngoName} to manage products for your profile, including related orders and payouts?`
+        : `Revoke ${ngoName}'s management access? Its products will no longer be publicly listed; existing records are retained.`;
     if (!window.confirm(message)) return;
     setBusy(true);
     setError(null);
@@ -199,6 +208,14 @@ export function ArtisanDashboardPage() {
               <span aria-hidden="true">◎</span>
               Consent &amp; Privacy
             </Link>
+            <Link className="nav" to="/artisan/studio">
+              <Package size={16} aria-hidden="true" />
+              Product &amp; Media Studio
+            </Link>
+            <Link className="nav" to="/artisan-ai">
+              <Sparkles size={16} aria-hidden="true" />
+              AI Companion
+            </Link>
           </section>
           <div className="side-note">
             <b>One Artisan profile</b>
@@ -210,6 +227,12 @@ export function ArtisanDashboardPage() {
             <span>TRIFAIR / ARTISAN PORTAL</span>
             <Link className="btn" to="/artisan/consent">
               Consent &amp; Privacy
+            </Link>
+            <Link className="btn" to="/artisan/studio">
+              Product &amp; Media Studio
+            </Link>
+            <Link className="btn" to="/artisan-ai">
+              AI Companion
             </Link>
           </header>
           <div className="banner">
@@ -349,10 +372,9 @@ export function ArtisanDashboardPage() {
                     <section className="card form" aria-labelledby="ngo-access-heading">
                       <h3 id="ngo-access-heading">NGO product-management access</h3>
                       <p>
-                        Grant a named active NGO access to create and manage products linked to
-                        this profile, including related orders and payouts. This does not grant
-                        public consent. Public listings still require your consent and Admin
-                        approval.
+                        Grant a named active NGO access to create and manage products linked to this
+                        profile, including related orders and payouts. This does not grant public
+                        consent. Public listings still require your consent and Admin approval.
                       </p>
                       {grantableNgos.length > 0 ? (
                         <form
@@ -383,7 +405,9 @@ export function ArtisanDashboardPage() {
                           </button>
                         </form>
                       ) : (
-                        <p className="notice">No additional active NGOs are available to authorize.</p>
+                        <p className="notice">
+                          No additional active NGOs are available to authorize.
+                        </p>
                       )}
                       {ngoRelationships.length > 0 ? (
                         <div>

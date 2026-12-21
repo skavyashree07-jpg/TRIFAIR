@@ -28,6 +28,7 @@ export function VerificationStamp({
     product_id,
     product_name,
     product_images,
+    product_media,
     product_craft_id,
     made_on,
     hours_worked,
@@ -44,6 +45,14 @@ export function VerificationStamp({
       descKey: string;
     }
   > = {
+    DRAFT: {
+      icon: Clock,
+      stampBorder: "border-4 border-border border-dashed",
+      stampBg: "bg-muted",
+      stampText: "text-muted-foreground",
+      titleKey: "status.stampDRAFT",
+      descKey: "status.descDRAFT",
+    },
     VERIFIED: {
       icon: ShieldCheck,
       stampBorder: "border-4 border-success/80 border-double",
@@ -156,7 +165,9 @@ export function VerificationStamp({
               <Tag className="size-5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <span className="text-xs text-muted-foreground block font-medium">Craft</span>
-                <span className="font-semibold text-foreground text-sm sm:text-base">{craftName}</span>
+                <span className="font-semibold text-foreground text-sm sm:text-base">
+                  {craftName}
+                </span>
               </div>
             </div>
           )}
@@ -282,6 +293,22 @@ export function VerificationStamp({
                   </Link>
                 </div>
               </div>
+              {product_media
+                ?.filter(
+                  (item) => item.media_type === "video" && item.consent_status === "consented",
+                )
+                .map((item) => (
+                  <video
+                    key={item.id}
+                    aria-label={item.alt_text}
+                    className="max-h-[32rem] w-full bg-muted"
+                    controls
+                    preload="metadata"
+                    src={item.url}
+                  >
+                    {item.alt_text}
+                  </video>
+                ))}
             </section>
           )}
 

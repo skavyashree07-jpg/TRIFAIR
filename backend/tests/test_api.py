@@ -32,6 +32,38 @@ def token_of(product_id):
         return db.get(Product, product_id).qr_token
 
 
+def add_consent_version(db, target_type, target_id, status, effective_until=None, revoked_at=None):
+    from sqlalchemy import func, select
+
+    from app.audit import now_iso
+    from app.deps import new_id
+    from app.models import ConsentVersion
+
+    latest_version = db.scalar(
+        select(func.max(ConsentVersion.version)).where(
+            ConsentVersion.target_type == target_type,
+            ConsentVersion.target_id == target_id,
+        )
+    ) or 0
+    record = ConsentVersion(
+        id=new_id("cv"),
+        target_type=target_type,
+        target_id=target_id,
+        version=latest_version + 1,
+        status=status,
+        purpose=f"{target_type}_profile",
+        visibility="public" if status == "consented" else "private",
+        effective_from=now_iso(),
+        effective_until=effective_until,
+        created_by="consent-expiry-test",
+        source="test",
+        revoked_at=revoked_at,
+    )
+    db.add(record)
+    db.commit()
+    return record
+
+
 def connect_artisan_account(client, artisan_id, consent=False):
     username = f"artisan_{artisan_id}"
     registration = client.post(
@@ -164,6 +196,152 @@ def test_artisan_consent_persists_and_withdrawal_updates_public_catalog_and_qr(c
     assert "artisan_consent_accepted" in audit_actions
     assert "artisan_consent_withdrawn" in audit_actions
     assert client.get("/api/admin/audit/verify", headers=admin).json()["ok"] is True
+
+
+def test_consent_expiry_validation_and_latest_version_authority(client):
+    from app import consent
+    from app.db import SessionLocal
+    from app.models import Artisan
+
+    assert consent.consent_is_current("consented", "2099-12-31", None)
+    assert consent.consent_is_current(
+        "consented", "2099-12-31T23:59:59-05:00", None
+    )
+    assert not consent.consent_is_current("consented", "2000-01-01", None)
+    assert consent.consent_is_current("consented", None, None)
+    assert not consent.consent_is_current("consented", "not-a-date", None)
+    assert not consent.consent_is_current("consented", "", None)
+    assert not consent.consent_is_current(
+        "consented", "2099-12-31", "2026-12-20T00:00:00+00:00"
+    )
+    assert not consent.consent_is_current("withdrawn", None, None)
+    assert not consent.consent_is_current("declined", None, None)
+
+    product, _, _ = new_verified_product(client)
+    with SessionLocal() as db:
+        artisan = db.get(Artisan, product["artisan_id"])
+        assert artisan is not None
+        assert not consent.target_consent_is_current(db, "artisan", "missing-artisan")
+        assert consent.target_consent_is_current(db, "artisan", artisan.id)
+
+        add_consent_version(db, "artisan", artisan.id, "withdrawn")
+        assert not consent.target_consent_is_current(db, "artisan", artisan.id)
+        add_consent_version(db, "artisan", artisan.id, "declined")
+        assert not consent.target_consent_is_current(db, "artisan", artisan.id)
+        add_consent_version(
+            db, "artisan", artisan.id, "consented", effective_until="2099-12-31"
+        )
+        assert consent.target_consent_is_current(db, "artisan", artisan.id)
+        add_consent_version(
+            db, "artisan", artisan.id, "consented", effective_until="not-a-date"
+        )
+        assert not consent.target_consent_is_current(db, "artisan", artisan.id)
+
+
+def test_expired_artisan_and_ngo_consent_block_public_access_and_restore_explicitly(
+    client, monkeypatch
+):
+    import io
+
+    from app.db import SessionLocal
+    from app.models import Artisan, NGO, Product, ProductMedia
+    from app.routers import media
+
+    class MemoryMediaStore:
+        def get(self, _key, _byte_range=None):
+            return {"Body": io.BytesIO(b"test media")}
+
+    monkeypatch.setattr(media, "get_media_store", MemoryMediaStore)
+    product, _, admin = new_verified_product(client)
+    approved = client.post(
+        f"/api/admin/approve/{product['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert approved.status_code == 200, approved.text
+    media_id = "med_consent_expiry_test"
+    with SessionLocal() as db:
+        artisan = db.get(Artisan, product["artisan_id"])
+        product_record = db.get(Product, product["id"])
+        assert artisan is not None and product_record is not None
+        ngo_id = product_record.owner_ngo_id or artisan.ngo_id
+        ngo = db.get(NGO, ngo_id) if ngo_id else None
+        assert ngo is not None
+        db.add(
+            ProductMedia(
+                id=media_id,
+                product_id=product["id"],
+                media_type="image",
+                url=f"/api/media/{media_id}",
+                content_type="image/jpeg",
+                alt_text="Consent expiry test media",
+                is_primary=True,
+                consent_status="consented",
+                source="test/consent-expiry.jpg",
+                position=0,
+                status="ACTIVE",
+                size_bytes=10,
+            )
+        )
+        db.commit()
+        add_consent_version(
+            db, "artisan", artisan.id, "consented", effective_until="2000-01-01"
+        )
+
+    artisan_id = product["artisan_id"]
+    artisan_headers = login(client, f"artisan_{artisan_id}")
+    assert client.get(f"/api/artisans/{artisan_id}").status_code == 404
+    assert all(row["id"] != artisan_id for row in client.get("/api/artisans").json())
+    assert client.get(f"/api/products/{product['id']}").status_code == 404
+    assert all(row["id"] != product["id"] for row in client.get("/api/products").json())
+    assert client.get(f"/api/media/{media_id}").status_code == 404
+    assert client.get(f"/api/media/{media_id}", headers=admin).status_code == 404
+    assert client.get(f"/api/media/{media_id}", headers=artisan_headers).status_code == 404
+    assert client.post("/api/orders", json={"product_id": product["id"]}).status_code == 404
+    assert client.get(f"/api/passport/{product['id']}").status_code == 404
+    assert client.get(f"/api/passport/{product['id']}/versions").status_code == 404
+    verification = client.get(f"/api/verify/{product['qr_token']}").json()
+    assert verification["state"] == "PENDING"
+    assert verification["artisan"] is None
+
+    with SessionLocal() as db:
+        artisan = db.get(Artisan, artisan_id)
+        assert artisan is not None
+        add_consent_version(
+            db, "artisan", artisan.id, "consented", effective_until="2099-12-31"
+        )
+
+    assert client.get(f"/api/artisans/{artisan_id}").status_code == 200
+    assert client.get(f"/api/products/{product['id']}").status_code == 200
+    media_response = client.get(f"/api/media/{media_id}")
+    assert media_response.status_code == 200
+    assert media_response.content == b"test media"
+    assert client.post("/api/orders", json={"product_id": product["id"]}).status_code == 201
+    assert client.get(f"/api/passport/{product['id']}").status_code == 200
+    assert client.get(f"/api/passport/{product['id']}/versions").status_code == 200
+    assert client.get(f"/api/verify/{product['qr_token']}").json()["state"] == "VERIFIED"
+
+    with SessionLocal() as db:
+        ngo = db.get(NGO, ngo_id)
+        assert ngo is not None
+        add_consent_version(
+            db, "ngo", ngo.id, "consented", effective_until="2000-01-01"
+        )
+
+    assert client.get(f"/api/artisans/{artisan_id}").status_code == 404
+    assert client.get(f"/api/products/{product['id']}").status_code == 404
+    assert client.get(f"/api/media/{media_id}").status_code == 404
+    assert client.get(f"/api/media/{media_id}", headers=admin).status_code == 404
+    assert client.get(f"/api/media/{media_id}", headers=artisan_headers).status_code == 404
+    assert client.post("/api/orders", json={"product_id": product["id"]}).status_code == 404
+    assert client.get(f"/api/passport/{product['id']}").status_code == 404
+    assert client.get(f"/api/verify/{product['qr_token']}").json()["state"] == "PENDING"
+    with SessionLocal() as db:
+        ngo = db.get(NGO, ngo_id)
+        assert ngo is not None
+        add_consent_version(
+            db, "ngo", ngo.id, "consented", effective_until="2099-12-31"
+        )
 
 
 def test_declined_consent_is_audited_and_blocks_product_approval(client):

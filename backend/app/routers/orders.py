@@ -43,7 +43,7 @@ class OrderIn(BaseModel):
 @router.post("/orders", status_code=201, dependencies=[Depends(limiter_dependency(get_order_limiter, "orders"))])
 def create_order(body: OrderIn, db: Session = Depends(get_db)):
     """Sandbox order. Price and split are always recomputed here from stored components."""
-    product = db.scalar(consent.public_products().where(Product.id == body.product_id))
+    product = db.scalar(consent.public_products(db).where(Product.id == body.product_id))
     if not product:
         raise HTTPException(404, "Product not available")
     res, unit_total = product_price(product)

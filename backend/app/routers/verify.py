@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, qr
+from .. import audit, consent, qr
 from ..audit import now_iso
 from ..config import get_settings
 from ..db import get_db
@@ -14,6 +14,7 @@ from ..models import NGO, Artisan, Product, Report, ScanLog
 from ..pricing import calculate_price
 from ..ratelimit import SlidingWindowLimiter
 from ..relationships import ngo_can_manage_artisan
+from ..serializers import product_out
 
 router = APIRouter(prefix="/api", tags=["verify"])
 
@@ -160,6 +161,24 @@ def _demo_story_payload(product: Product, artisan: Artisan) -> dict | None:
     }
 
 
+def _demo_story_consent_is_current(db, artisan: Artisan, ngo: NGO | None) -> bool:
+    if ngo is None or not consent.target_consent_is_current(db, "ngo", ngo.id):
+        return False
+    artisan_record = consent.latest_consent(db, "artisan", artisan.id)
+    if artisan_record is None:
+        # This allowlisted payload is synthetic; it does not publish an artisan-provided profile.
+        return (
+            not consent.consent_history_exists(db, "artisan", artisan.id)
+            and artisan.sample
+            and artisan.consent_status == "pending"
+        )
+    return consent.consent_is_current(
+        artisan_record.status,
+        artisan_record.effective_until,
+        artisan_record.revoked_at,
+    )
+
+
 @router.get("/verify/{token}", dependencies=[Depends(limiter_dependency(get_verify_limiter, "verify"))])
 def verify(token: str, db: Session = Depends(get_db)):
     """Live lookup on every call, so revoking a product changes the result at once."""
@@ -204,24 +223,27 @@ def verify(token: str, db: Session = Depends(get_db)):
         and has_management_access
         and artisan.consent_status == "consented"
         and ngo.consent_status == "consented"
+        and consent.product_consent_is_current(db, product, artisan, ngo)
     )
 
     revoked = (
         product.status == "REVOKED"
+        or product.archived_at is not None
         or (artisan is not None and artisan.status != "ACTIVE")
+        or (artisan is not None and artisan.archived_at is not None)
         or (ngo is not None and ngo.status in ("SUSPENDED", "REVOKED"))
         or (product.owner_ngo_id is not None and not has_management_access)
     )
     if revoked:
         state = "REVOKED"
-    elif product.status == "PENDING" or ngo is None or ngo.status != "ACTIVE" or not consented:
+    elif product.status != "VERIFIED" or ngo is None or ngo.status != "ACTIVE" or not consented:
         state = "PENDING"
     else:
         state = "VERIFIED"
 
     if not revoked and artisan:
         demo_story = _demo_story_payload(product, artisan)
-        if demo_story is not None:
+        if demo_story is not None and _demo_story_consent_is_current(db, artisan, ngo):
             out = _empty(
                 "PENDING",
                 "Fictional demo story. This artisan identity and product origin are not verified.",
@@ -238,10 +260,12 @@ def verify(token: str, db: Session = Depends(get_db)):
         return out
     audit.append(db, "public", "public", "token_verified", "product", product.id)
     db.commit()
+    public_product = product_out(product)
     return {
         "state": "VERIFIED", "artisan": artisan.display_name, "village": artisan.village, "ngo": ngo.name,
         "verified_on": product.verified_on, "labels": product.labels,
-        "product_id": product.id, "product_name": product.title, "product_images": product.images,
+        "product_id": product.id, "product_name": product.title,
+        "product_images": public_product["images"], "product_media": public_product["media"],
         "product_craft_id": product.craft_id, "made_on": product.made_on,
         "hours_worked": float(product.hours),
         "message": "Traced to a verified artisan and NGO.",

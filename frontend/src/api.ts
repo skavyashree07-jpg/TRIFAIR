@@ -14,6 +14,13 @@ import type {
   AdminArtisanRemovalInput,
   AdminArtisanRemovalPreview,
   AdminArtisanAccountLinkInput,
+  AdminArtisanInput,
+  AdminArtisanPatch,
+  AdminArtisanRecord,
+  AdminNgoInput,
+  AdminProductInput,
+  AdminProductPatch,
+  AdminProductRecord,
   AdminProductArtisanLinkInput,
   AdminOverview,
   AdminQueue,
@@ -28,6 +35,7 @@ import type {
   ArtisanOrder,
   ArtisanPayout,
   ArtisanProduct,
+  ArtisanProductCreateInput,
   ArtisanProfile,
   ArtisanRegistrationInput,
   ArtisanRegistrationResponse,
@@ -43,6 +51,7 @@ import type {
   NgoProductUpdateInput,
   PriceInput,
   PriceResult,
+  ProductMediaItem,
   Product,
   PublicOrderResult,
   ScanAlert,
@@ -63,8 +72,6 @@ export const USE_REAL_API = import.meta.env["VITE_USE_REAL_API"]
 // Empty by default: same-origin production deployments and the Vite dev proxy.
 // Set VITE_API_BASE_URL when the API is hosted on a separate origin.
 const API_BASE = (import.meta.env["VITE_API_BASE_URL"] ?? "").replace(/\/$/, "");
-const OPERATIONS_SESSION_KEY = "trifair.operations.session";
-
 export interface OperationsSession {
   access_token: string;
   token_type: "bearer";
@@ -306,40 +313,21 @@ export interface ArtisanPortal {
 }
 
 export function getOperationsSession(): OperationsSession | null {
-  if (typeof window === "undefined") return null;
-  const raw = window.sessionStorage.getItem(OPERATIONS_SESSION_KEY);
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as OperationsSession;
-  } catch {
-    window.sessionStorage.removeItem(OPERATIONS_SESSION_KEY);
-    return null;
-  }
-}
-
-export function clearOperationsSession() {
-  if (typeof window !== "undefined") window.sessionStorage.removeItem(OPERATIONS_SESSION_KEY);
-}
-
-export async function operationsLogin(
-  username: string,
-  password: string,
-  mfaCode?: string,
-): Promise<OperationsSession> {
-  const session = (await get("/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password, mfa_code: mfaCode || null }),
-  })) as OperationsSession;
-  if (typeof window !== "undefined") {
-    window.sessionStorage.setItem(OPERATIONS_SESSION_KEY, JSON.stringify(session));
-  }
-  return session;
+  const session = getAuthSession();
+  if (!session) return null;
+  return {
+    access_token: session.accessToken,
+    token_type: "bearer",
+    role: session.role,
+    ngo_id: session.ngoId,
+    artisan_id: session.artisanId,
+    expires_in_hours: Math.max(0, (session.expiresAt - Date.now()) / 3_600_000),
+  };
 }
 
 async function operationsRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const session = getOperationsSession();
-  if (!session) throw new Error("Please sign in to continue.");
+  if (!session) throw new Error("Sign in through your TRIFAIR portal to continue.");
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
@@ -351,7 +339,12 @@ async function operationsRequest<T>(path: string, init: RequestInit = {}): Promi
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     const message = typeof body?.detail === "string" ? body.detail : `${response.status}`;
-    if (response.status === 401) clearOperationsSession();
+    if (response.status === 401) {
+      clearAuthSession();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("trifair:unauthorized"));
+      }
+    }
     throw new Error(`Operations request failed: ${message}`);
   }
   return (await response.json()) as T;
@@ -745,9 +738,9 @@ async function getOrNull<T>(path: string): Promise<T | null> {
 }
 
 export async function createArtisanProduct(
-  input: Omit<NgoProductCreateInput, "artisan_id" | "craft_id">,
-): Promise<NgoProduct> {
-  return protectedApiFetch<NgoProduct>("/api/artisan/products", {
+  input: ArtisanProductCreateInput,
+): Promise<ArtisanProduct> {
+  return protectedApiFetch<ArtisanProduct>("/api/artisan/products", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -950,6 +943,32 @@ export async function getArtisanProduct(productId: string): Promise<ArtisanProdu
   );
 }
 
+export async function updateArtisanProduct(
+  productId: string,
+  input: {
+    title?: string;
+    description?: string;
+    images?: string[];
+    materials?: number;
+    hours?: number;
+    rate?: number;
+    ngo_cost?: number;
+    shipping?: number;
+    listed_price?: number | null;
+    made_on?: string | null;
+    save_as_draft?: boolean;
+  },
+): Promise<ArtisanProduct> {
+  return protectedApiFetch<ArtisanProduct>(
+    `/api/artisan/products/${encodeURIComponent(productId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
 export async function getArtisanOrders(): Promise<ArtisanOrder[]> {
   return protectedApiFetch<ArtisanOrder[]>("/api/artisan/orders");
 }
@@ -971,10 +990,24 @@ export async function createNgoArtisan(input: {
   village: string;
   craft_id: string;
   story?: string;
+  years_experience?: number | null;
   endorsed_by?: string | null;
 }): Promise<NgoArtisan> {
   return protectedApiFetch<NgoArtisan>("/api/ngo/artisans", {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateNgoArtisan(
+  artisanId: string,
+  input: Partial<
+    Pick<NgoArtisan, "display_name" | "village" | "craft_id" | "story" | "years_experience">
+  >,
+): Promise<NgoArtisan> {
+  return protectedApiFetch<NgoArtisan>(`/api/ngo/artisans/${encodeURIComponent(artisanId)}`, {
+    method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
@@ -1034,21 +1067,187 @@ export async function updateNgoPayout(
 }
 
 export async function getAdminQueue(): Promise<AdminQueue> {
-  if (!getAuthSession()) {
-    return operationsRequest<AdminQueue>("/api/admin/queue");
-  }
   return protectedApiFetch<AdminQueue>("/api/admin/queue");
 }
 
-export async function getAdminArtisanRemovalPreview(): Promise<AdminArtisanRemovalPreview> {
-  return protectedApiFetch<AdminArtisanRemovalPreview>(
-    "/api/admin/artisan-removal/preview",
+export async function getAdminStudioQueue(): Promise<AdminQueue> {
+  return protectedApiFetch<AdminQueue>("/api/admin/queue");
+}
+
+export async function getAdminStudioArtisans(): Promise<AdminArtisanRecord[]> {
+  return protectedApiFetch<AdminArtisanRecord[]>("/api/admin/artisans");
+}
+
+export async function createAdminStudioArtisan(input: AdminArtisanInput): Promise<{ id: string }> {
+  return protectedApiFetch<{ id: string }>("/api/admin/artisans", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateAdminStudioArtisan(
+  artisanId: string,
+  input: AdminArtisanPatch,
+): Promise<{ id: string; updated?: boolean }> {
+  return protectedApiFetch<{ id: string; updated?: boolean }>(
+    `/api/admin/artisans/${encodeURIComponent(artisanId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
   );
 }
 
-export async function archiveAdminArtisanRecords(
-  input: AdminArtisanRemovalInput,
-): Promise<{
+export async function createAdminStudioNgo(
+  input: AdminNgoInput,
+): Promise<{ id: string; name: string; region: string; status: string }> {
+  return protectedApiFetch("/api/admin/ngos", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateAdminStudioNgo(
+  ngoId: string,
+  input: Partial<AdminNgoInput>,
+): Promise<{ id: string; updated?: boolean }> {
+  return protectedApiFetch(`/api/admin/ngos/${encodeURIComponent(ngoId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getAdminStudioProducts(): Promise<AdminProductRecord[]> {
+  return protectedApiFetch<AdminProductRecord[]>("/api/admin/products");
+}
+
+export async function createAdminStudioProduct(
+  input: AdminProductInput,
+): Promise<AdminProductRecord> {
+  return protectedApiFetch<AdminProductRecord>("/api/admin/products", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateAdminStudioProduct(
+  productId: string,
+  input: AdminProductPatch,
+): Promise<AdminProductRecord> {
+  return protectedApiFetch<AdminProductRecord>(
+    `/api/admin/products/${encodeURIComponent(productId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function uploadProductMedia(
+  productId: string,
+  file: File,
+  altText: string,
+  position: number,
+  onProgress?: (percentage: number) => void,
+): Promise<ProductMediaItem> {
+  const session = getAuthSession();
+  if (!session) throw new Error("Sign in through your TRIFAIR portal to continue.");
+  const form = new FormData();
+  form.append("file", file);
+  form.append("alt_text", altText);
+  form.append("position", String(position));
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", `${API_BASE}/api/products/${encodeURIComponent(productId)}/media`);
+    request.setRequestHeader("Authorization", `Bearer ${session.accessToken}`);
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable) {
+        onProgress?.(Math.round((event.loaded / event.total) * 100));
+      }
+    });
+    request.addEventListener("load", () => {
+      let body: unknown = null;
+      try {
+        body = JSON.parse(request.responseText);
+      } catch {
+        body = null;
+      }
+      if (request.status === 401) {
+        clearAuthSession();
+        window.dispatchEvent(new CustomEvent("trifair:unauthorized"));
+      }
+      if (request.status < 200 || request.status >= 300) {
+        const detail =
+          body && typeof body === "object" && "detail" in body
+            ? String((body as { detail: unknown }).detail)
+            : `Upload failed (${request.status}).`;
+        reject(new AuthApiError(request.status, detail));
+        return;
+      }
+      resolve(body as ProductMediaItem);
+    });
+    request.addEventListener("error", () => reject(new Error("Media upload failed to connect.")));
+    request.send(form);
+  });
+}
+
+export async function getProductMediaBlob(url: string): Promise<Blob> {
+  const session = getAuthSession();
+  if (!session) throw new Error("Sign in through your TRIFAIR portal to continue.");
+  const apiOrigin = new URL(API_BASE || window.location.origin, window.location.origin).origin;
+  const mediaUrl = new URL(url, window.location.origin);
+  if (mediaUrl.origin !== apiOrigin) {
+    throw new Error("The media URL does not belong to the configured TRIFAIR API.");
+  }
+  const response = await fetch(mediaUrl, {
+    headers: { Authorization: `Bearer ${session.accessToken}` },
+  });
+  if (response.status === 401) {
+    clearAuthSession();
+    window.dispatchEvent(new CustomEvent("trifair:unauthorized"));
+  }
+  if (!response.ok) {
+    throw new AuthApiError(response.status, "The media preview could not be loaded.");
+  }
+  return response.blob();
+}
+
+export async function updateProductMedia(
+  productId: string,
+  mediaId: string,
+  input: { alt_text?: string; position?: number; is_primary?: boolean },
+): Promise<ProductMediaItem> {
+  return protectedApiFetch<ProductMediaItem>(
+    `/api/products/${encodeURIComponent(productId)}/media/${encodeURIComponent(mediaId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function archiveProductMedia(
+  productId: string,
+  mediaId: string,
+): Promise<{ id: string; archived: boolean }> {
+  return protectedApiFetch(
+    `/api/products/${encodeURIComponent(productId)}/media/${encodeURIComponent(mediaId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function getAdminArtisanRemovalPreview(): Promise<AdminArtisanRemovalPreview> {
+  return protectedApiFetch<AdminArtisanRemovalPreview>("/api/admin/artisan-removal/preview");
+}
+
+export async function archiveAdminArtisanRecords(input: AdminArtisanRemovalInput): Promise<{
   archived: boolean;
   artisan_ids: string[];
   account_ids: string[];

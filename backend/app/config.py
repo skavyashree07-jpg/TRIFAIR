@@ -48,6 +48,14 @@ class Settings:
     vision_model: str = "trifair-fallback"
     upload_dir: Path = Path("./uploads")
     upload_max_bytes: int = 5 * 1024 * 1024
+    media_s3_endpoint_url: str | None = None
+    media_s3_bucket: str | None = None
+    media_s3_access_key_id: str | None = None
+    media_s3_secret_access_key: str | None = None
+    media_s3_region: str = "auto"
+    media_max_image_bytes: int = 10 * 1024 * 1024
+    media_max_video_bytes: int = 100 * 1024 * 1024
+    public_api_url: str | None = None
     stt_provider: str = "browser"
     stt_api_url: str | None = None
     stt_api_key: str | None = None
@@ -92,6 +100,18 @@ def get_settings() -> Settings:
         vision_model=os.environ.get("TRIFAIR_VISION_MODEL", "trifair-fallback"),
         upload_dir=Path(os.environ.get("TRIFAIR_UPLOAD_DIR", "./uploads")),
         upload_max_bytes=int(os.environ.get("TRIFAIR_UPLOAD_MAX_BYTES", str(5 * 1024 * 1024))),
+        media_s3_endpoint_url=os.environ.get("TRIFAIR_MEDIA_S3_ENDPOINT_URL") or None,
+        media_s3_bucket=os.environ.get("TRIFAIR_MEDIA_S3_BUCKET") or None,
+        media_s3_access_key_id=os.environ.get("TRIFAIR_MEDIA_S3_ACCESS_KEY_ID") or None,
+        media_s3_secret_access_key=os.environ.get("TRIFAIR_MEDIA_S3_SECRET_ACCESS_KEY") or None,
+        media_s3_region=os.environ.get("TRIFAIR_MEDIA_S3_REGION", "auto"),
+        media_max_image_bytes=int(
+            os.environ.get("TRIFAIR_MEDIA_MAX_IMAGE_BYTES", str(10 * 1024 * 1024))
+        ),
+        media_max_video_bytes=int(
+            os.environ.get("TRIFAIR_MEDIA_MAX_VIDEO_BYTES", str(100 * 1024 * 1024))
+        ),
+        public_api_url=os.environ.get("TRIFAIR_PUBLIC_API_URL") or None,
         stt_provider=os.environ.get("TRIFAIR_STT_PROVIDER", "browser").lower(),
         stt_api_url=os.environ.get("TRIFAIR_STT_API_URL") or None,
         stt_api_key=os.environ.get("TRIFAIR_STT_API_KEY") or None,

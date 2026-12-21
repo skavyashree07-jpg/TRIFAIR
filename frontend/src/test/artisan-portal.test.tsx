@@ -9,20 +9,13 @@ import { ArtisanDashboardPage } from "@/routes/artisan/dashboard";
 import { ArtisanRegistrationPage } from "@/routes/artisan/register";
 import { LoginPage } from "@/routes/login";
 import { ArtisanConsentPage } from "@/routes/artisan/consent";
-import type {
-  ArtisanOrder,
-  ArtisanPayout,
-  ArtisanProduct,
-  ArtisanProfile,
-} from "@/types";
+import type { ArtisanOrder, ArtisanPayout, ArtisanProduct, ArtisanProfile } from "@/types";
 
 const navigateMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@tanstack/react-router", async () => {
   const actual =
-    await vi.importActual<typeof import("@tanstack/react-router")>(
-      "@tanstack/react-router",
-    );
+    await vi.importActual<typeof import("@tanstack/react-router")>("@tanstack/react-router");
   return {
     ...actual,
     useNavigate: () => navigateMock,
@@ -309,4 +302,32 @@ describe("Artisan registration and login", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("pending administrator approval");
     });
   });
+
+  it.each([
+    ["admin", null, undefined, "/admin/dashboard"],
+    ["ngo", "ngo_sample", undefined, "/ngo/dashboard"],
+    ["artisan", null, "art_sample", "/artisan/dashboard"],
+  ] as const)(
+    "routes a successful %s login to its role dashboard",
+    async (role, ngoId, artisanId, path) => {
+      vi.spyOn(api, "login").mockResolvedValue({
+        access_token: "successful-login-token",
+        token_type: "bearer",
+        role,
+        ngo_id: ngoId,
+        ...(artisanId ? { artisan_id: artisanId } : {}),
+        expires_in_hours: 8,
+      });
+      render(
+        <AuthProvider>
+          <LoginPage />
+        </AuthProvider>,
+      );
+      fireEvent.change(screen.getByLabelText("Username"), { target: { value: "sample_user" } });
+      fireEvent.change(screen.getByLabelText("Password"), { target: { value: "sample-password" } });
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+      await waitFor(() => expect(navigateMock).toHaveBeenCalledWith({ to: path }));
+    },
+  );
 });

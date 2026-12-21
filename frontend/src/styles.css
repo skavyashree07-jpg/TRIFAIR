@@ -324,6 +324,14 @@ html[data-text="xl"] {
   transform-origin: center;
 }
 
+.site-header {
+  display: block;
+  height: auto;
+  padding: 0;
+  font-size: inherit;
+  letter-spacing: normal;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .warli-ring-spin {
     animation: none !important;

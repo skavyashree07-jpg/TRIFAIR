@@ -34,11 +34,58 @@ class ProductDetailsIn(BaseModel):
     ngo_cost: float = Field(ge=0)
     shipping: float = Field(ge=0)
     listed_price: float | None = Field(default=None, ge=0)
+    save_as_draft: bool = False
 
     @field_validator("images")
     @classmethod
     def validate_images(cls, images: list[str]) -> list[str]:
         return validate_product_images(images)
+
+
+class ProductPatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=4000)
+    images: list[str] | None = Field(default=None, max_length=12)
+    made_on: date | None = None
+    materials: float | None = Field(default=None, ge=0)
+    hours: float | None = Field(default=None, ge=0)
+    rate: float | None = Field(default=None, ge=0)
+    ngo_cost: float | None = Field(default=None, ge=0)
+    shipping: float | None = Field(default=None, ge=0)
+    listed_price: float | None = Field(default=None, ge=0)
+    save_as_draft: bool | None = None
+
+    @field_validator(
+        "title",
+        "description",
+        "images",
+        "materials",
+        "hours",
+        "rate",
+        "ngo_cost",
+        "shipping",
+        "save_as_draft",
+    )
+    @classmethod
+    def reject_null_values(cls, value):
+        if value is None:
+            raise ValueError("This field cannot be null")
+        return value
+
+    @field_validator("title")
+    @classmethod
+    def title_must_not_be_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("title must not be blank")
+        return value
+
+    @field_validator("images")
+    @classmethod
+    def validate_images(cls, images: list[str] | None) -> list[str] | None:
+        return validate_product_images(images) if images is not None else images
 
 
 def validate_product_images(images: list[str]) -> list[str]:
@@ -120,7 +167,7 @@ def create_product_record(
         listed_price=listing.effective_price if listing.below_minimum else None,
         price_review="PENDING" if listing.below_minimum else "NONE",
         qr_token=qr.generate_token(get_settings().qr_secret),
-        status="PENDING",
+        status="DRAFT" if body.save_as_draft else "PENDING",
         labels=[],
         sample=False,
     )
@@ -132,7 +179,101 @@ def create_product_record(
         "product_created",
         "product",
         product.id,
-        {"artisan_id": artisan.id, "below_minimum": listing.below_minimum, "total": str(result.total)},
+        {
+            "artisan_id": artisan.id,
+            "below_minimum": listing.below_minimum,
+            "total": str(result.total),
+            "status": product.status,
+        },
     )
     db.commit()
+    return product_out(product, include_internal=True)
+
+
+def update_product_record(
+    product: Product,
+    changes: dict,
+    actor: str,
+    actor_role: str,
+    db: Session,
+) -> dict:
+    if not changes:
+        return product_out(product, include_internal=True)
+
+    def current_value(name: str):
+        if name == "save_as_draft":
+            return product.status == "DRAFT"
+        value = getattr(product, name)
+        if name == "made_on" and value is not None:
+            return date.fromisoformat(value)
+        return value
+
+    changed_fields = [
+        name for name, value in changes.items() if current_value(name) != value
+    ]
+    if not changed_fields:
+        return product_out(product, include_internal=True)
+
+    changes = dict(changes)
+    save_as_draft = changes.pop("save_as_draft", False)
+    pricing_fields = {"materials", "hours", "rate", "ngo_cost", "shipping", "listed_price"}
+    price_changed = bool(pricing_fields.intersection(changed_fields))
+    for name in changed_fields:
+        if name in pricing_fields or name == "save_as_draft":
+            continue
+        value = changes[name]
+        setattr(product, name, value.isoformat() if name == "made_on" and value else value)
+
+    if price_changed:
+        materials = changes.get("materials", product.materials)
+        hours = changes.get("hours", product.hours)
+        rate = changes.get("rate", product.rate)
+        ngo_cost = changes.get("ngo_cost", product.ngo_cost)
+        shipping = changes.get("shipping", product.shipping)
+        listed_price = changes.get(
+            "listed_price",
+            float(product.listed_price) if product.listed_price is not None else None,
+        )
+        try:
+            labour = calculate_price(materials, hours, rate, 0, 0, 0)
+            fee = platform_fee_for(
+                labour.artisan_share,
+                ngo_cost,
+                shipping,
+                get_settings().platform_fee_pct,
+            )
+            result = calculate_price(materials, hours, rate, ngo_cost, shipping, fee)
+            listing = check_listing(result, listed_price)
+        except PricingError as error:
+            raise HTTPException(422, str(error)) from None
+        product.materials = result.materials
+        product.hours = to_decimal(hours, "hours")
+        product.rate = to_decimal(rate, "rate")
+        product.ngo_cost = result.ngo
+        product.shipping = result.shipping
+        product.platform_fee = result.fee
+        product.listed_price = listing.effective_price if listing.below_minimum else None
+        product.price_review = "PENDING" if listing.below_minimum else "NONE"
+        product.price_reason = None
+
+    was_verified = product.status == "VERIFIED"
+    product.status = "DRAFT" if save_as_draft else "PENDING"
+    product.verified_by = None
+    product.verified_on = None
+    product.labels = [label for label in product.labels if label != "NGO-verified"]
+    audit.append(
+        db,
+        actor,
+        actor_role,
+        "product_updated",
+        "product",
+        product.id,
+        {
+            "updated_fields": changed_fields,
+            "verification_reset": was_verified,
+            "status": product.status,
+        },
+    )
+    db.commit()
+    db.refresh(product)
     return product_out(product, include_internal=True)

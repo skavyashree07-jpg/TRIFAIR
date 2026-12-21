@@ -15,12 +15,16 @@ type PortalPath =
   | "/admin/ngos"
   | "/admin/products"
   | "/admin/audit"
+  | "/admin/studio"
+  | "/admin-ai"
   | "/ngo/dashboard"
   | "/ngo/artisans"
   | "/ngo/products"
   | "/ngo/orders"
   | "/ngo/payouts"
-  | "/ngo/design-vault";
+  | "/ngo/design-vault"
+  | "/ngo/studio"
+  | "/ngo-ai";
 
 interface PortalNavItem {
   label: string;
@@ -34,6 +38,8 @@ const navigation: Record<PortalRole, PortalNavItem[]> = {
     { label: "NGO management", to: "/admin/ngos" },
     { label: "Product verification", to: "/admin/products" },
     { label: "Audit & security", to: "/admin/audit" },
+    { label: "Data management", to: "/admin/studio" },
+    { label: "AI workspace", to: "/admin-ai" },
   ],
   ngo: [
     { label: "Overview", to: "/ngo/dashboard" },
@@ -42,6 +48,8 @@ const navigation: Record<PortalRole, PortalNavItem[]> = {
     { label: "Orders", to: "/ngo/orders" },
     { label: "Payouts", to: "/ngo/payouts" },
     { label: "Design Vault", to: "/ngo/design-vault" },
+    { label: "Data management", to: "/ngo/studio" },
+    { label: "AI workspace", to: "/ngo-ai" },
   ],
 };
 

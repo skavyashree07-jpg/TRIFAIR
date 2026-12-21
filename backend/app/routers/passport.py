@@ -9,8 +9,27 @@ from .. import consent
 from ..models import Artisan, NGO, Product, ProductProvenanceVersion
 from .. import audit
 from ..deps import new_id
+from ..relationships import ngo_can_manage_artisan
 
 router = APIRouter(prefix="/api/passport", tags=["digital-passport"])
+
+def _consented_subjects(db: Session, product: Product) -> tuple[Artisan, NGO] | None:
+    artisan = db.get(Artisan, product.artisan_id)
+    ngo_id = product.owner_ngo_id or (artisan.ngo_id if artisan else None)
+    ngo = db.get(NGO, ngo_id) if ngo_id else None
+    if not (
+        artisan
+        and ngo
+        and artisan.status == "ACTIVE"
+        and artisan.archived_at is None
+        and artisan.consent_status == "consented"
+        and ngo.status == "ACTIVE"
+        and ngo.consent_status == "consented"
+        and ngo_can_manage_artisan(db, ngo.id, artisan)
+        and consent.product_consent_is_current(db, product, artisan, ngo)
+    ):
+        return None
+    return artisan, ngo
 
 
 def _snapshot(product: Product, artisan: Artisan | None, ngo: NGO | None) -> dict:
@@ -59,28 +78,18 @@ def record_provenance_version(db: Session, product: Product, created_by: str, so
 @router.get("/{product_id}")
 def passport(product_id: str, db: Session = Depends(get_db)):
     product = db.get(Product, product_id)
-    if not product or product.status not in ("PENDING", "VERIFIED", "REVOKED", "EXPIRED"):
+    if (
+        not product
+        or product.archived_at is not None
+        or product.status not in ("PENDING", "VERIFIED", "REVOKED", "EXPIRED")
+    ):
         raise HTTPException(404, "Passport not found")
     if product.status == "REVOKED":
         raise HTTPException(404, "Passport is revoked")
-    artisan = db.get(Artisan, product.artisan_id)
-    ngo = db.get(NGO, artisan.ngo_id) if artisan else None
-    if not (
-        artisan and ngo and artisan.consent_status == "consented"
-        and artisan.status == "ACTIVE" and ngo.status == "ACTIVE"
-        and ngo.consent_status == "consented"
-    ):
+    subjects = _consented_subjects(db, product)
+    if subjects is None:
         raise HTTPException(404, "Passport not available")
-    artisan_consent = consent.latest_consent(db, "artisan", artisan.id)
-    ngo_consent = consent.latest_consent(db, "ngo", ngo.id)
-    artisan_expired = bool(artisan_consent and not consent.consent_is_current(
-        artisan_consent.status, artisan_consent.effective_until, artisan_consent.revoked_at
-    ))
-    ngo_expired = bool(ngo_consent and not consent.consent_is_current(
-        ngo_consent.status, ngo_consent.effective_until, ngo_consent.revoked_at
-    ))
-    if artisan_expired or ngo_expired:
-        raise HTTPException(404, "Passport not available")
+    artisan, ngo = subjects
     latest = db.scalar(
         select(ProductProvenanceVersion).where(
             ProductProvenanceVersion.product_id == product.id
@@ -98,12 +107,13 @@ def passport(product_id: str, db: Session = Depends(get_db)):
 @router.get("/{product_id}/versions")
 def passport_versions(product_id: str, db: Session = Depends(get_db)):
     product = db.get(Product, product_id)
-    if not product or product.status in ("REVOKED", "EXPIRED"):
+    if (
+        not product
+        or product.archived_at is not None
+        or product.status in ("REVOKED", "EXPIRED")
+    ):
         raise HTTPException(404, "Passport not found")
-    artisan = db.get(Artisan, product.artisan_id)
-    ngo = db.get(NGO, artisan.ngo_id) if artisan else None
-    if not (artisan and ngo and artisan.status == "ACTIVE" and ngo.status == "ACTIVE"
-            and artisan.consent_status == "consented" and ngo.consent_status == "consented"):
+    if _consented_subjects(db, product) is None:
         raise HTTPException(404, "Passport not found")
     versions = db.scalars(
         select(ProductProvenanceVersion).where(

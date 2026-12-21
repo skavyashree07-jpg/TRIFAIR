@@ -10,8 +10,7 @@ import {
 } from "@/api";
 import type { Artisan, Product } from "@/types";
 import { CraftArtwork } from "@/components/art/CraftArtwork";
-import VoiceAssistant from "@/components/ai/VoiceAssistant";
-import { ArrowRight, MapPin, Search } from "lucide-react";
+import { MapPin, Search } from "lucide-react";
 
 export const Route = createFileRoute("/heritage-guide")({
   head: () => ({
@@ -234,13 +233,6 @@ function HeritageGuidePage() {
                     </p>
                   )}
                   <div className="flex flex-wrap gap-3">
-                    <Link
-                      to="/culture/$id"
-                      params={{ id: craft.id }}
-                      className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
-                    >
-                      Explore craft <ArrowRight aria-hidden className="size-4" />
-                    </Link>
                     {relatedProduct && (
                       <Link
                         to="/shop/$id"
@@ -279,8 +271,6 @@ function HeritageGuidePage() {
           </div>
         </section>
       )}
-
-      <VoiceAssistant />
     </div>
   );
 }

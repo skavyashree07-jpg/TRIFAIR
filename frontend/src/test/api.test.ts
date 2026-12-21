@@ -24,6 +24,8 @@ import {
   updateNgoOrderStatus,
   getArtisanConsent,
   updateArtisanConsent,
+  createAdminStudioArtisan,
+  createAdminStudioProduct,
 } from "@/api";
 import { clearAuthSession, createAuthSession } from "@/lib/auth-session";
 import en from "@/locales/en.json";
@@ -104,11 +106,14 @@ describe("api", () => {
     expect(result.total).toBe(1386);
   });
   it("calculateFairPrice preserves 422 validation details", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
-      ok: false,
-      status: 422,
-      json: async () => ({ detail: "materials cannot be negative" }),
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 422,
+        json: async () => ({ detail: "materials cannot be negative" }),
+      }),
+    );
 
     await expect(
       calculateFairPrice({
@@ -221,9 +226,7 @@ describe("api", () => {
       "/api/vault/licences",
       "/api/vault/licences/licence-1",
     ]);
-    expect(new Headers(calls[0]?.[1]?.headers).get("Authorization")).toBe(
-      "Bearer ngo-vault-token",
-    );
+    expect(new Headers(calls[0]?.[1]?.headers).get("Authorization")).toBe("Bearer ngo-vault-token");
     expect(JSON.parse(String(calls[3]?.[1]?.body))).toMatchObject({
       file_hash: "a".repeat(64),
       visibility: "private",
@@ -281,9 +284,7 @@ describe("api", () => {
     expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("Authorization")).toBe(
       "Bearer ngo-product-token",
     );
-    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)).images).toEqual([
-      uploadedImage,
-    ]);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)).images).toEqual([uploadedImage]);
     clearAuthSession();
   });
 
@@ -309,9 +310,7 @@ describe("api", () => {
     const request = fetchMock.mock.calls[0]?.[1];
     expect(request?.method).toBe("PATCH");
     expect(request?.body).toBe(JSON.stringify({ status: "NGO_CONFIRMED" }));
-    expect(new Headers(request?.headers).get("Authorization")).toBe(
-      "Bearer ngo-order-token",
-    );
+    expect(new Headers(request?.headers).get("Authorization")).toBe("Bearer ngo-order-token");
     expect(new Headers(request?.headers).get("Content-Type")).toBe("application/json");
     clearAuthSession();
   });
@@ -400,6 +399,60 @@ describe("api", () => {
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ decision: "accept" }));
     expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("Authorization")).toBe(
       "Bearer artisan-consent-token",
+    );
+    clearAuthSession();
+  });
+
+  it("uses the existing Admin session for Studio writes without submitting consent", async () => {
+    window.sessionStorage.clear();
+    createAuthSession({
+      access_token: "admin-studio-token",
+      token_type: "bearer",
+      role: "admin",
+      ngo_id: null,
+      expires_in_hours: 8,
+    });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: "created-record" }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createAdminStudioArtisan({
+      display_name: "Test artisan",
+      village: "Sample Village",
+      craft_id: "craft_warli",
+      story: "Story supplied by the administrator.",
+      years_experience: null,
+      ngo_id: null,
+    });
+    await createAdminStudioProduct({
+      artisan_id: "art_exact_profile",
+      craft_id: "craft_warli",
+      owner_ngo_id: "ngo_authorized",
+      title: "Test product",
+      materials: 10,
+      hours: 2,
+      rate: 3,
+      ngo_cost: 1,
+      shipping: 1,
+      save_as_draft: true,
+    });
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/admin/artisans",
+      "/api/admin/products",
+    ]);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).not.toHaveProperty(
+      "consent_status",
+    );
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toMatchObject({
+      artisan_id: "art_exact_profile",
+      owner_ngo_id: "ngo_authorized",
+      save_as_draft: true,
+    });
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe(
+      "Bearer admin-studio-token",
     );
     clearAuthSession();
   });

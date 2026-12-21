@@ -91,6 +91,14 @@ $repo=(Get-Location).Path.Replace('\','/')
 docker run --rm --network host -v "${repo}:/work" -w /work/backend python:3.12-slim sh -c "pip install -q -r requirements.txt pytest && TEST_DATABASE_URL='postgresql+psycopg://trifair_test_user:trifair_local_test_pw@127.0.0.1:55432/trifair_test' python -m pytest -c pytest.postgresql.ini -q"
 ```
 
+## Portal data management and product media
+
+The Admin, NGO, and Artisan portals include role-scoped profile and product editing. Profile creation never records consent: newly created Artisan records remain pending until the Artisan makes an explicit consent choice. Product approval continues to check the persisted consent attached to the product's exact Artisan profile. Product changes that affect an approved listing return it to review.
+
+Product image and video uploads use private S3-compatible object storage, including Cloudflare R2. Configure all of the following backend variables before enabling uploads: `TRIFAIR_MEDIA_S3_ENDPOINT_URL`, `TRIFAIR_MEDIA_S3_BUCKET`, `TRIFAIR_MEDIA_S3_ACCESS_KEY_ID`, and `TRIFAIR_MEDIA_S3_SECRET_ACCESS_KEY`. `TRIFAIR_MEDIA_S3_REGION` defaults to `auto`; image and video size limits are configurable in `backend/.env.example`. Set `TRIFAIR_PUBLIC_API_URL` to the API's public HTTPS origin only when it differs from the request host. If storage is not configured or unavailable, uploads return an explicit error and do not fall back to the Render filesystem.
+
+The current database schema supports Artisan display name, village, craft, story, and years of experience; NGO name and region; and product title, description, images/video, date made, pricing inputs, and suggested listed price. Contact details, districts, profile photos, product dimensions, weight, and inventory are not represented by the schema and are therefore not collected or shown as managed fields.
+
 ## Public deployment for teammates
 
 The deployment files target Cloudflare Workers for the TanStack Start frontend and Render for the FastAPI API. Cloudflare documents support for TanStack Start on Workers ([guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/tanstack-start/)); Render provides free public Python web services ([free service guide](https://render.com/docs/free)).

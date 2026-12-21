@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import QRCode from "qrcode";
+import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
   approveManagedProduct,
-  clearOperationsSession,
   createArtisanAccount,
   createManagedArtisan,
   createManagedProduct,
@@ -20,8 +20,6 @@ import {
   getOperationsDashboard,
   getOperationsReports,
   getOperationsScanAlerts,
-  getOperationsSession,
-  operationsLogin,
   priceOf,
   revokeManagedProduct,
   type Artisan,
@@ -32,6 +30,7 @@ import {
   type OperationsSession,
   type Product,
 } from "@/api";
+import { useAuth } from "@/lib/auth";
 import AiWorkspace from "./AiWorkspace";
 import "./live-operations.css";
 
@@ -103,11 +102,22 @@ export default function LiveOperations({
   allowedRole?: "admin" | "ngo" | "artisan";
 } = {}) {
   const { t } = useTranslation();
-  const [session, setSession] = useState<OperationsSession | null>(() => getOperationsSession());
+  const { session: authSession, logout: logoutAuth } = useAuth();
+  const session = useMemo<OperationsSession | null>(
+    () =>
+      authSession
+        ? {
+            access_token: authSession.accessToken,
+            token_type: "bearer",
+            role: authSession.role,
+            ngo_id: authSession.ngoId,
+            artisan_id: authSession.artisanId,
+            expires_in_hours: Math.max(0, (authSession.expiresAt - Date.now()) / 3_600_000),
+          }
+        : null,
+    [authSession],
+  );
   const [page, setPage] = useState<Page>(initialPage);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [mfaCode, setMfaCode] = useState("");
   const [dashboard, setDashboard] = useState<OperationsDashboard | null>(null);
   const [artisans, setArtisans] = useState<Artisan[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -203,7 +213,6 @@ export default function LiveOperations({
         if (!active) return;
         if (reason instanceof Error) setError(reason.message);
         else setError(t("operations.unexpectedError"));
-        if (getOperationsSession() === null) setSession(null);
       })
       .finally(() => {
         if (active) setBusy(false);
@@ -227,22 +236,6 @@ export default function LiveOperations({
       })[page],
     [page, t],
   );
-
-  async function onLogin(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const loggedIn = await operationsLogin(username, password, mfaCode || undefined);
-      setSession(loggedIn);
-      setPage("dashboard");
-      setPassword("");
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t("operations.unexpectedError"));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function onCreateArtisan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -372,8 +365,7 @@ export default function LiveOperations({
   }
 
   function logout() {
-    clearOperationsSession();
-    setSession(null);
+    logoutAuth();
     setDashboard(null);
     setArtisans([]);
     setProducts([]);
@@ -388,68 +380,15 @@ export default function LiveOperations({
 
   if (!session) {
     return (
-      <section className="mx-auto max-w-lg space-y-6 py-10">
-        <div>
-          <p className="text-sm font-semibold uppercase tracking-wide text-primary">
-            {t("operations.portal")}
-          </p>
-          <h1 className="font-heading text-4xl">{t("operations.loginTitle")}</h1>
-          <p className="mt-2 text-muted-foreground">{t("operations.loginDescription")}</p>
-        </div>
-        {error && (
-          <p
-            role="alert"
-            className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm"
-          >
-            {error}
-          </p>
-        )}
-        <form onSubmit={onLogin} className="space-y-4 rounded-xl border border-border bg-card p-6">
-          <label className="block space-y-1 text-sm font-medium">
-            {t("operations.username")}
-            <input
-              autoComplete="username"
-              required
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              className="w-full rounded-lg border border-input bg-background px-3 py-2"
-            />
-          </label>
-          <label className="block space-y-1 text-sm font-medium">
-            {t("operations.password")}
-            <input
-              autoComplete="current-password"
-              type="password"
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              className="w-full rounded-lg border border-input bg-background px-3 py-2"
-            />
-          </label>
-          <label className="block space-y-1 text-sm font-medium">
-            MFA code
-            <input
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={12}
-              value={mfaCode}
-              onChange={(event) => setMfaCode(event.target.value)}
-              placeholder="Required only when MFA is enabled"
-              className="w-full rounded-lg border border-input bg-background px-3 py-2"
-            />
-          </label>
-          <button
-            disabled={busy}
-            className="w-full rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground disabled:opacity-60"
-          >
-            {busy ? t("operations.signingIn") : t("operations.signIn")}
-          </button>
-          <div className="space-y-2 border-t border-border pt-3">
-            <p className="text-xs text-muted-foreground">{t("operations.loginRoles")}</p>
-            <p className="text-xs text-muted-foreground">{t("operations.adminConsoleHint")}</p>
-            <p className="text-xs text-muted-foreground">{t("operations.localAdminRecovery")}</p>
-          </div>
-        </form>
+      <section className="mx-auto max-w-lg space-y-4 py-10">
+        <h1 className="font-heading text-3xl">{t("operations.loginTitle")}</h1>
+        <p className="text-muted-foreground">{t("operations.loginDescription")}</p>
+        <Link
+          to="/login"
+          className="inline-flex rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground"
+        >
+          {t("operations.signIn")}
+        </Link>
       </section>
     );
   }

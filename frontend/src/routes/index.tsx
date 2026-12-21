@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, QrCode } from "lucide-react";
+import { QrCode } from "lucide-react";
 import { priceCalc } from "@/api";
 import { WarliHero } from "@/components/art/WarliHero";
 import { TriangleMotifBand } from "@/components/art/TriangleMotifBand";
@@ -76,13 +76,6 @@ export function HomePage() {
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
-              <Link
-                to="/shop"
-                className="tap inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3.5 font-semibold text-primary-foreground uneven-corners-sm shadow transition-all hover:bg-primary/90 hover:scale-[1.02]"
-              >
-                <span>{t("pages.home.exploreShop")}</span>
-                <ArrowRight aria-hidden="true" className="size-4" />
-              </Link>
               <Link
                 to="/verify"
                 className="tap inline-flex items-center justify-center gap-2 rounded-xl border-2 border-border bg-background px-5 py-3.5 font-semibold text-foreground uneven-corners-sm transition-all hover:bg-muted hover:border-foreground/40"

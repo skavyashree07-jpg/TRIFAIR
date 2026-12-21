@@ -15,7 +15,7 @@ from sqlalchemy import (
     DDL, JSON, BigInteger, Boolean, ForeignKey, Index, Integer, String, Text,
     UniqueConstraint, event,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
 
 from .db import Base
@@ -123,6 +123,11 @@ class Product(Base):
     made_on: Mapped[str | None] = mapped_column(String(10), nullable=True)
     archived_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
     sample: Mapped[bool] = mapped_column(Boolean, default=True)
+    media_items: Mapped[list["ProductMedia"]] = relationship(
+        back_populates="product",
+        order_by="ProductMedia.position",
+        lazy="selectin",
+    )
 
 
 class Order(Base):
@@ -352,10 +357,15 @@ class ProductMedia(Base):
     product_id: Mapped[str] = mapped_column(ForeignKey("products.id"), index=True)
     media_type: Mapped[str] = mapped_column(String(20), default="image")
     url: Mapped[str] = mapped_column(String(500))
+    content_type: Mapped[str] = mapped_column(String(100), default="image/jpeg")
     alt_text: Mapped[str] = mapped_column(String(300))
     is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
     consent_status: Mapped[str] = mapped_column(String(20), default="pending")
     source: Mapped[str] = mapped_column(String(300), default="")
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="ACTIVE")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    product: Mapped[Product] = relationship(back_populates="media_items")
 
 
 class ArtisanLearningProgress(Base):

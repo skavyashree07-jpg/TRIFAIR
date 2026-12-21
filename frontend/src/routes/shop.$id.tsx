@@ -1,7 +1,16 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, BookOpen, Gift, Heart, Share2, ShoppingCart, Sparkles, User } from "lucide-react";
+import {
+  ArrowLeft,
+  BookOpen,
+  Gift,
+  Heart,
+  Share2,
+  ShoppingCart,
+  Sparkles,
+  User,
+} from "lucide-react";
 import {
   getProduct,
   getArtisan,
@@ -147,6 +156,12 @@ export function ProductPage() {
     shipping: product.shipping,
     fee: product.platform_fee,
   });
+  const publicVideos = (product.media ?? []).filter(
+    (item) =>
+      item.media_type === "video" &&
+      item.status === "ACTIVE" &&
+      item.consent_status === "consented",
+  );
 
   return (
     <div className="space-y-10">
@@ -201,6 +216,19 @@ export function ProductPage() {
             <p className="text-base sm:text-lg text-muted-foreground leading-relaxed">
               {product.description}
             </p>
+
+            {publicVideos.map((item) => (
+              <video
+                key={item.id}
+                aria-label={item.alt_text}
+                className="max-h-[32rem] w-full rounded-lg bg-muted"
+                controls
+                preload="metadata"
+                src={item.url}
+              >
+                {item.alt_text}
+              </video>
+            ))}
 
             <div className="flex flex-wrap gap-3 pt-2">
               {product.status === "VERIFIED" && (

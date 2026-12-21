@@ -30,16 +30,17 @@ import { Route as ReportRouteImport } from './routes/report'
 import { Route as SavedRouteImport } from './routes/saved'
 import { Route as SourcesRouteImport } from './routes/sources'
 import { Route as StoriesRouteImport } from './routes/stories'
-import { Route as VoiceAssistantRouteImport } from './routes/voice-assistant'
 import { Route as WishlistRouteImport } from './routes/wishlist'
 import { Route as AdminArtisansRouteImport } from './routes/admin/artisans'
 import { Route as AdminAuditRouteImport } from './routes/admin/audit'
 import { Route as AdminDashboardRouteImport } from './routes/admin/dashboard'
 import { Route as AdminNgosRouteImport } from './routes/admin/ngos'
 import { Route as AdminProductsRouteImport } from './routes/admin/products'
+import { Route as AdminStudioRouteImport } from './routes/admin/studio'
 import { Route as ArtisanConsentRouteImport } from './routes/artisan/consent'
 import { Route as ArtisanDashboardRouteImport } from './routes/artisan/dashboard'
 import { Route as ArtisanRegisterRouteImport } from './routes/artisan/register'
+import { Route as ArtisanStudioRouteImport } from './routes/artisan/studio'
 import { Route as ArtisansIndexRouteImport } from './routes/artisans.index'
 import { Route as ArtisansIdRouteImport } from './routes/artisans.$id'
 import { Route as CultureIndexRouteImport } from './routes/culture.index'
@@ -50,6 +51,7 @@ import { Route as NgoDesignVaultRouteImport } from './routes/ngo/design-vault'
 import { Route as NgoOrdersRouteImport } from './routes/ngo/orders'
 import { Route as NgoPayoutsRouteImport } from './routes/ngo/payouts'
 import { Route as NgoProductsRouteImport } from './routes/ngo/products'
+import { Route as NgoStudioRouteImport } from './routes/ngo/studio'
 import { Route as ShopIndexRouteImport } from './routes/shop.index'
 import { Route as ShopIdRouteImport } from './routes/shop.$id'
 import { Route as VerifyIndexRouteImport } from './routes/verify.index'
@@ -160,11 +162,6 @@ const StoriesRoute = StoriesRouteImport.update({
   path: '/stories',
   getParentRoute: () => rootRouteImport,
 } as any)
-const VoiceAssistantRoute = VoiceAssistantRouteImport.update({
-  id: '/voice-assistant',
-  path: '/voice-assistant',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const WishlistRoute = WishlistRouteImport.update({
   id: '/wishlist',
   path: '/wishlist',
@@ -195,6 +192,11 @@ const AdminProductsRoute = AdminProductsRouteImport.update({
   path: '/products',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminStudioRoute = AdminStudioRouteImport.update({
+  id: '/studio',
+  path: '/studio',
+  getParentRoute: () => AdminRoute,
+} as any)
 const ArtisanConsentRoute = ArtisanConsentRouteImport.update({
   id: '/artisan/consent',
   path: '/artisan/consent',
@@ -208,6 +210,11 @@ const ArtisanDashboardRoute = ArtisanDashboardRouteImport.update({
 const ArtisanRegisterRoute = ArtisanRegisterRouteImport.update({
   id: '/artisan/register',
   path: '/artisan/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ArtisanStudioRoute = ArtisanStudioRouteImport.update({
+  id: '/artisan/studio',
+  path: '/artisan/studio',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ArtisansIndexRoute = ArtisansIndexRouteImport.update({
@@ -260,6 +267,11 @@ const NgoProductsRoute = NgoProductsRouteImport.update({
   path: '/ngo/products',
   getParentRoute: () => rootRouteImport,
 } as any)
+const NgoStudioRoute = NgoStudioRouteImport.update({
+  id: '/ngo/studio',
+  path: '/ngo/studio',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ShopIndexRoute = ShopIndexRouteImport.update({
   id: '/shop/',
   path: '/shop/',
@@ -303,16 +315,17 @@ export interface FileRoutesByFullPath {
   '/saved': typeof SavedRoute
   '/sources': typeof SourcesRoute
   '/stories': typeof StoriesRoute
-  '/voice-assistant': typeof VoiceAssistantRoute
   '/wishlist': typeof WishlistRoute
   '/admin/artisans': typeof AdminArtisansRoute
   '/admin/audit': typeof AdminAuditRoute
   '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/ngos': typeof AdminNgosRoute
   '/admin/products': typeof AdminProductsRoute
+  '/admin/studio': typeof AdminStudioRoute
   '/artisan/consent': typeof ArtisanConsentRoute
   '/artisan/dashboard': typeof ArtisanDashboardRoute
   '/artisan/register': typeof ArtisanRegisterRoute
+  '/artisan/studio': typeof ArtisanStudioRoute
   '/artisans/$id': typeof ArtisansIdRoute
   '/culture/$id': typeof CultureIdRoute
   '/ngo/artisans': typeof NgoArtisansRoute
@@ -321,6 +334,7 @@ export interface FileRoutesByFullPath {
   '/ngo/orders': typeof NgoOrdersRoute
   '/ngo/payouts': typeof NgoPayoutsRoute
   '/ngo/products': typeof NgoProductsRoute
+  '/ngo/studio': typeof NgoStudioRoute
   '/shop/$id': typeof ShopIdRoute
   '/verify/$token': typeof VerifyTokenRoute
   '/artisans/': typeof ArtisansIndexRoute
@@ -350,16 +364,17 @@ export interface FileRoutesByTo {
   '/saved': typeof SavedRoute
   '/sources': typeof SourcesRoute
   '/stories': typeof StoriesRoute
-  '/voice-assistant': typeof VoiceAssistantRoute
   '/wishlist': typeof WishlistRoute
   '/admin/artisans': typeof AdminArtisansRoute
   '/admin/audit': typeof AdminAuditRoute
   '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/ngos': typeof AdminNgosRoute
   '/admin/products': typeof AdminProductsRoute
+  '/admin/studio': typeof AdminStudioRoute
   '/artisan/consent': typeof ArtisanConsentRoute
   '/artisan/dashboard': typeof ArtisanDashboardRoute
   '/artisan/register': typeof ArtisanRegisterRoute
+  '/artisan/studio': typeof ArtisanStudioRoute
   '/artisans/$id': typeof ArtisansIdRoute
   '/culture/$id': typeof CultureIdRoute
   '/ngo/artisans': typeof NgoArtisansRoute
@@ -368,6 +383,7 @@ export interface FileRoutesByTo {
   '/ngo/orders': typeof NgoOrdersRoute
   '/ngo/payouts': typeof NgoPayoutsRoute
   '/ngo/products': typeof NgoProductsRoute
+  '/ngo/studio': typeof NgoStudioRoute
   '/shop/$id': typeof ShopIdRoute
   '/verify/$token': typeof VerifyTokenRoute
   '/artisans': typeof ArtisansIndexRoute
@@ -398,16 +414,17 @@ export interface FileRoutesById {
   '/saved': typeof SavedRoute
   '/sources': typeof SourcesRoute
   '/stories': typeof StoriesRoute
-  '/voice-assistant': typeof VoiceAssistantRoute
   '/wishlist': typeof WishlistRoute
   '/admin/artisans': typeof AdminArtisansRoute
   '/admin/audit': typeof AdminAuditRoute
   '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/ngos': typeof AdminNgosRoute
   '/admin/products': typeof AdminProductsRoute
+  '/admin/studio': typeof AdminStudioRoute
   '/artisan/consent': typeof ArtisanConsentRoute
   '/artisan/dashboard': typeof ArtisanDashboardRoute
   '/artisan/register': typeof ArtisanRegisterRoute
+  '/artisan/studio': typeof ArtisanStudioRoute
   '/artisans/$id': typeof ArtisansIdRoute
   '/culture/$id': typeof CultureIdRoute
   '/ngo/artisans': typeof NgoArtisansRoute
@@ -416,6 +433,7 @@ export interface FileRoutesById {
   '/ngo/orders': typeof NgoOrdersRoute
   '/ngo/payouts': typeof NgoPayoutsRoute
   '/ngo/products': typeof NgoProductsRoute
+  '/ngo/studio': typeof NgoStudioRoute
   '/shop/$id': typeof ShopIdRoute
   '/verify/$token': typeof VerifyTokenRoute
   '/artisans/': typeof ArtisansIndexRoute
@@ -447,16 +465,17 @@ export interface FileRouteTypes {
     | '/saved'
     | '/sources'
     | '/stories'
-    | '/voice-assistant'
     | '/wishlist'
     | '/admin/artisans'
     | '/admin/audit'
     | '/admin/dashboard'
     | '/admin/ngos'
     | '/admin/products'
+    | '/admin/studio'
     | '/artisan/consent'
     | '/artisan/dashboard'
     | '/artisan/register'
+    | '/artisan/studio'
     | '/artisans/$id'
     | '/culture/$id'
     | '/ngo/artisans'
@@ -465,6 +484,7 @@ export interface FileRouteTypes {
     | '/ngo/orders'
     | '/ngo/payouts'
     | '/ngo/products'
+    | '/ngo/studio'
     | '/shop/$id'
     | '/verify/$token'
     | '/artisans/'
@@ -494,16 +514,17 @@ export interface FileRouteTypes {
     | '/saved'
     | '/sources'
     | '/stories'
-    | '/voice-assistant'
     | '/wishlist'
     | '/admin/artisans'
     | '/admin/audit'
     | '/admin/dashboard'
     | '/admin/ngos'
     | '/admin/products'
+    | '/admin/studio'
     | '/artisan/consent'
     | '/artisan/dashboard'
     | '/artisan/register'
+    | '/artisan/studio'
     | '/artisans/$id'
     | '/culture/$id'
     | '/ngo/artisans'
@@ -512,6 +533,7 @@ export interface FileRouteTypes {
     | '/ngo/orders'
     | '/ngo/payouts'
     | '/ngo/products'
+    | '/ngo/studio'
     | '/shop/$id'
     | '/verify/$token'
     | '/artisans'
@@ -541,16 +563,17 @@ export interface FileRouteTypes {
     | '/saved'
     | '/sources'
     | '/stories'
-    | '/voice-assistant'
     | '/wishlist'
     | '/admin/artisans'
     | '/admin/audit'
     | '/admin/dashboard'
     | '/admin/ngos'
     | '/admin/products'
+    | '/admin/studio'
     | '/artisan/consent'
     | '/artisan/dashboard'
     | '/artisan/register'
+    | '/artisan/studio'
     | '/artisans/$id'
     | '/culture/$id'
     | '/ngo/artisans'
@@ -559,6 +582,7 @@ export interface FileRouteTypes {
     | '/ngo/orders'
     | '/ngo/payouts'
     | '/ngo/products'
+    | '/ngo/studio'
     | '/shop/$id'
     | '/verify/$token'
     | '/artisans/'
@@ -589,11 +613,11 @@ export interface RootRouteChildren {
   SavedRoute: typeof SavedRoute
   SourcesRoute: typeof SourcesRoute
   StoriesRoute: typeof StoriesRoute
-  VoiceAssistantRoute: typeof VoiceAssistantRoute
   WishlistRoute: typeof WishlistRoute
   ArtisanConsentRoute: typeof ArtisanConsentRoute
   ArtisanDashboardRoute: typeof ArtisanDashboardRoute
   ArtisanRegisterRoute: typeof ArtisanRegisterRoute
+  ArtisanStudioRoute: typeof ArtisanStudioRoute
   ArtisansIdRoute: typeof ArtisansIdRoute
   CultureIdRoute: typeof CultureIdRoute
   NgoArtisansRoute: typeof NgoArtisansRoute
@@ -602,6 +626,7 @@ export interface RootRouteChildren {
   NgoOrdersRoute: typeof NgoOrdersRoute
   NgoPayoutsRoute: typeof NgoPayoutsRoute
   NgoProductsRoute: typeof NgoProductsRoute
+  NgoStudioRoute: typeof NgoStudioRoute
   ShopIdRoute: typeof ShopIdRoute
   VerifyTokenRoute: typeof VerifyTokenRoute
   ArtisansIndexRoute: typeof ArtisansIndexRoute
@@ -759,13 +784,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StoriesRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/voice-assistant': {
-      id: '/voice-assistant'
-      path: '/voice-assistant'
-      fullPath: '/voice-assistant'
-      preLoaderRoute: typeof VoiceAssistantRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/wishlist': {
       id: '/wishlist'
       path: '/wishlist'
@@ -808,6 +826,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminProductsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/studio': {
+      id: '/admin/studio'
+      path: '/studio'
+      fullPath: '/admin/studio'
+      preLoaderRoute: typeof AdminStudioRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/artisan/consent': {
       id: '/artisan/consent'
       path: '/artisan/consent'
@@ -827,6 +852,13 @@ declare module '@tanstack/react-router' {
       path: '/artisan/register'
       fullPath: '/artisan/register'
       preLoaderRoute: typeof ArtisanRegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/artisan/studio': {
+      id: '/artisan/studio'
+      path: '/artisan/studio'
+      fullPath: '/artisan/studio'
+      preLoaderRoute: typeof ArtisanStudioRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/artisans/': {
@@ -899,6 +931,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NgoProductsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ngo/studio': {
+      id: '/ngo/studio'
+      path: '/ngo/studio'
+      fullPath: '/ngo/studio'
+      preLoaderRoute: typeof NgoStudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/shop/': {
       id: '/shop/'
       path: '/shop'
@@ -936,6 +975,7 @@ interface AdminRouteChildren {
   AdminDashboardRoute: typeof AdminDashboardRoute
   AdminNgosRoute: typeof AdminNgosRoute
   AdminProductsRoute: typeof AdminProductsRoute
+  AdminStudioRoute: typeof AdminStudioRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
@@ -944,6 +984,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminDashboardRoute: AdminDashboardRoute,
   AdminNgosRoute: AdminNgosRoute,
   AdminProductsRoute: AdminProductsRoute,
+  AdminStudioRoute: AdminStudioRoute,
 }
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
@@ -970,11 +1011,11 @@ const rootRouteChildren: RootRouteChildren = {
   SavedRoute: SavedRoute,
   SourcesRoute: SourcesRoute,
   StoriesRoute: StoriesRoute,
-  VoiceAssistantRoute: VoiceAssistantRoute,
   WishlistRoute: WishlistRoute,
   ArtisanConsentRoute: ArtisanConsentRoute,
   ArtisanDashboardRoute: ArtisanDashboardRoute,
   ArtisanRegisterRoute: ArtisanRegisterRoute,
+  ArtisanStudioRoute: ArtisanStudioRoute,
   ArtisansIdRoute: ArtisansIdRoute,
   CultureIdRoute: CultureIdRoute,
   NgoArtisansRoute: NgoArtisansRoute,
@@ -983,6 +1024,7 @@ const rootRouteChildren: RootRouteChildren = {
   NgoOrdersRoute: NgoOrdersRoute,
   NgoPayoutsRoute: NgoPayoutsRoute,
   NgoProductsRoute: NgoProductsRoute,
+  NgoStudioRoute: NgoStudioRoute,
   ShopIdRoute: ShopIdRoute,
   VerifyTokenRoute: VerifyTokenRoute,
   ArtisansIndexRoute: ArtisansIndexRoute,
