@@ -572,7 +572,9 @@ from ..ai_provider import (
     GeminiCredentialsInvalid,
     GeminiInvalidResponse,
     GeminiNotConfigured,
+    GeminiProviderError,
     GeminiQuotaExceeded,
+    GeminiRequestRejected,
     GeminiTimedOut,
     GeminiUnavailable,
     generate_structured,
@@ -741,8 +743,18 @@ async def _generate(
             status_code=502,
             detail="Gemini returned a response that could not be validated. Please retry.",
         ) from None
+    except GeminiRequestRejected:
+        raise HTTPException(
+            status_code=502,
+            detail="Gemini rejected the configured request. Check the model and response schema.",
+        ) from None
     except GeminiUnavailable:
         raise HTTPException(status_code=503, detail="Gemini is temporarily unavailable.") from None
+    except GeminiProviderError:
+        raise HTTPException(
+            status_code=502,
+            detail="Gemini returned an unexpected provider error. Please retry.",
+        ) from None
 
 
 def _decode_image(image_data: str) -> tuple[bytes, str]:

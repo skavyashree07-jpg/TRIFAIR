@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import re
 from typing import TypeVar
 
 import httpx
@@ -13,6 +15,7 @@ from .config import get_settings
 
 T = TypeVar("T", bound=BaseModel)
 GEMINI_TIMEOUT_SECONDS = 90
+logger = logging.getLogger(__name__)
 GEMINI_MAX_OUTPUT_TOKENS = 1200
 GEMINI_SCHEMA_FIELDS = frozenset(
     {
@@ -67,11 +70,27 @@ class GeminiInvalidResponse(GeminiError):
     pass
 
 
+class GeminiRequestRejected(GeminiError):
+    pass
+
+
+class GeminiProviderError(GeminiError):
+    pass
+
+
 def create_client(api_key: str):
     return genai.Client(
         api_key=api_key,
         http_options=types.HttpOptions(api_version="v1", timeout=GEMINI_TIMEOUT_SECONDS * 1000),
     )
+
+
+def _safe_api_error_details(exc: errors.APIError) -> tuple[int | None, str]:
+    code = exc.code if type(exc.code) is int and 100 <= exc.code <= 599 else None
+    raw_status = exc.status.strip().upper() if isinstance(exc.status, str) else ""
+    status = raw_status if re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", raw_status) else "UNKNOWN"
+    logger.error("Gemini API request failed: code=%s status=%s", code, status)
+    return code, status
 
 
 def _sanitize_gemini_schema(schema: dict) -> dict:
@@ -168,16 +187,32 @@ async def generate_structured(
     except asyncio.TimeoutError as exc:
         raise GeminiTimedOut from exc
     except errors.APIError as exc:
-        if exc.code == 504 or exc.status == "DEADLINE_EXCEEDED":
+        code, status = _safe_api_error_details(exc)
+        if code in (408, 504) or status == "DEADLINE_EXCEEDED":
             raise GeminiTimedOut from exc
-        if exc.code == 429:
+        if code == 429 or status == "RESOURCE_EXHAUSTED":
             raise GeminiQuotaExceeded from exc
-        if exc.code in (401, 403):
+        if code in (401, 403, 404) or status in (
+            "UNAUTHENTICATED",
+            "PERMISSION_DENIED",
+            "NOT_FOUND",
+        ):
             raise GeminiCredentialsInvalid from exc
-        raise GeminiUnavailable from exc
+        if code == 400 or status == "INVALID_ARGUMENT":
+            raise GeminiRequestRejected from exc
+        if (code is not None and 500 <= code <= 599) or status in (
+            "INTERNAL",
+            "UNAVAILABLE",
+        ):
+            raise GeminiUnavailable from exc
+        if code is not None and 400 <= code <= 499:
+            raise GeminiRequestRejected from exc
+        raise GeminiProviderError from exc
     except httpx.TimeoutException as exc:
+        logger.warning("Gemini transport timed out: type=%s", type(exc).__name__)
         raise GeminiTimedOut from exc
     except httpx.TransportError as exc:
+        logger.warning("Gemini transport failed: type=%s", type(exc).__name__)
         raise GeminiUnavailable from exc
 
     text = response.text

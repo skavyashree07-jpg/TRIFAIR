@@ -7,6 +7,7 @@ from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
 import pytest
 from PIL import Image
 
@@ -452,10 +453,15 @@ def test_gemini_async_timeout_returns_504(client, monkeypatch):
     [
         pytest.param(504, None, 504, id="http-504"),
         pytest.param(500, "DEADLINE_EXCEEDED", 504, id="deadline-exceeded"),
-        pytest.param(429, None, 429, id="quota"),
-        pytest.param(401, None, 503, id="invalid-credentials"),
-        pytest.param(403, None, 503, id="forbidden-credentials"),
-        pytest.param(503, None, 503, id="provider-unavailable"),
+        pytest.param(400, "INVALID_ARGUMENT", 502, id="invalid-provider-request"),
+        pytest.param(401, "UNAUTHENTICATED", 503, id="invalid-credentials"),
+        pytest.param(403, "PERMISSION_DENIED", 503, id="forbidden-credentials"),
+        pytest.param(404, "NOT_FOUND", 503, id="missing-model"),
+        pytest.param(429, "RESOURCE_EXHAUSTED", 429, id="quota"),
+        pytest.param(500, "INTERNAL", 503, id="provider-internal-error"),
+        pytest.param(503, "UNAVAILABLE", 503, id="provider-unavailable"),
+        pytest.param(418, "UNKNOWN_CLIENT_ERROR", 502, id="unknown-provider-client-error"),
+        pytest.param(600, "UNKNOWN_PROVIDER_ERROR", 502, id="unknown-provider-error"),
     ],
 )
 def test_gemini_timeout_quota_and_provider_errors_are_sanitized(
@@ -477,6 +483,89 @@ def test_gemini_timeout_quota_and_provider_errors_are_sanitized(
 
     assert response.status_code == status_code
     assert "private provider detail" not in response.text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("", id="empty"),
+        pytest.param("not-json", id="malformed-json"),
+        pytest.param('{"explanation":""}', id="invalid-schema"),
+    ],
+)
+def test_invalid_structured_gemini_responses_return_sanitized_502(client, monkeypatch, text):
+    install_fake_gemini(monkeypatch, text=text)
+
+    response = client.post(
+        "/api/ai/fair-price-explanation",
+        headers=login(client, "ngo_one"),
+        json={"materials": 1, "hours": 1, "rate": 1, "ngo": 1, "shipping": 1, "fee": 1},
+    )
+
+    assert response.status_code == 502
+    if text:
+        assert text not in response.text
+
+
+def test_gemini_api_error_logs_only_safe_code_and_status(monkeypatch, caplog):
+    import logging
+
+    from google.genai.errors import APIError
+
+    from app import ai_provider
+    from app.routers.ai import FairPriceExplanation
+
+    secret_values = (
+        "private prompt contents",
+        "private provider detail",
+        "test-key-not-a-real-credential",
+        "api_key=must-not-be-logged",
+    )
+    failure = APIError(
+        400,
+        {
+            "status": "INVALID_ARGUMENT api_key=must-not-be-logged",
+            "message": "private provider detail",
+        },
+    )
+    install_fake_gemini(monkeypatch, error=failure)
+
+    with caplog.at_level(logging.ERROR, logger="app.ai_provider"):
+        with pytest.raises(ai_provider.GeminiRequestRejected):
+            asyncio.run(
+                ai_provider.generate_structured("private prompt contents", FairPriceExplanation)
+            )
+
+    assert "code=400" in caplog.text
+    assert "status=UNKNOWN" in caplog.text
+    for secret in secret_values:
+        assert secret not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("exception", "status_code"),
+    [
+        pytest.param(httpx.ConnectError("private transport detail"), 503, id="connection-error"),
+        pytest.param(httpx.ReadTimeout("private timeout detail"), 504, id="transport-timeout"),
+    ],
+)
+def test_gemini_transport_errors_are_classified_without_logging_details(
+    client, monkeypatch, caplog, exception, status_code
+):
+    import logging
+
+    install_fake_gemini(monkeypatch, error=exception)
+
+    with caplog.at_level(logging.WARNING, logger="app.ai_provider"):
+        response = client.post(
+            "/api/ai/fair-price-explanation",
+            headers=login(client, "ngo_one"),
+            json={"materials": 1, "hours": 1, "rate": 1, "ngo": 1, "shipping": 1, "fee": 1},
+        )
+
+    assert response.status_code == status_code
+    assert "private transport detail" not in caplog.text
+    assert "private timeout detail" not in caplog.text
 
 
 def test_ai_fair_price_explanation_returns_authoritative_backend_calculation(client, monkeypatch):
