@@ -9,10 +9,11 @@ Additions beyond the shared brief (flagged for the team):
 """
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import (
-    DDL, JSON, BigInteger, Boolean, ForeignKey, Integer, String, Text, UniqueConstraint, event,
+    DDL, JSON, BigInteger, Boolean, ForeignKey, Index, Integer, String, Text,
+    UniqueConstraint, event,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
@@ -21,7 +22,7 @@ from .db import Base
 
 
 class Money(TypeDecorator):
-    """Decimal with 2 places, stored as integer hundredths (no float rounding)."""
+    """Decimal rounded half-up to cents and stored as integer hundredths."""
 
     impl = BigInteger
     cache_ok = True
@@ -29,7 +30,9 @@ class Money(TypeDecorator):
     def process_bind_param(self, value, dialect):
         if value is None:
             return None
-        return int((Decimal(str(value)) * 100).to_integral_value())
+        return int(
+            (Decimal(str(value)) * 100).to_integral_value(rounding=ROUND_HALF_UP)
+        )
 
     def process_result_value(self, value, dialect):
         if value is None:
@@ -66,7 +69,7 @@ class NGO(Base):
 class Artisan(Base):
     __tablename__ = "artisans"
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
-    ngo_id: Mapped[str] = mapped_column(ForeignKey("ngos.id"))
+    ngo_id: Mapped[str | None] = mapped_column(ForeignKey("ngos.id"), nullable=True)
     display_name: Mapped[str] = mapped_column(String(120))
     village: Mapped[str] = mapped_column(String(120))  # village name only, no precise location
     craft_id: Mapped[str] = mapped_column(ForeignKey("crafts.id"))
@@ -75,15 +78,30 @@ class Artisan(Base):
     story_consent_status: Mapped[str] = mapped_column(String(20), default="pending")
     photo_consent_status: Mapped[str] = mapped_column(String(20), default="pending")
     consent_status: Mapped[str] = mapped_column(String(20), default="pending")
+    consent_updated_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
     endorsed_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    status: Mapped[str] = mapped_column(String(20), default="ACTIVE")  # ACTIVE|SUSPENDED
+    status: Mapped[str] = mapped_column(String(20), default="ACTIVE")  # ACTIVE|SUSPENDED|ARCHIVED
+    archived_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
     sample: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ArtisanNGORelationship(Base):
+    __tablename__ = "artisan_ngo_relationships"
+
+    artisan_id: Mapped[str] = mapped_column(
+        ForeignKey("artisans.id"), primary_key=True
+    )
+    ngo_id: Mapped[str] = mapped_column(ForeignKey("ngos.id"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(10), default="ACTIVE")
+    granted_on: Mapped[str] = mapped_column(String(32))
+    revoked_on: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class Product(Base):
     __tablename__ = "products"
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     artisan_id: Mapped[str] = mapped_column(ForeignKey("artisans.id"))
+    owner_ngo_id: Mapped[str | None] = mapped_column(ForeignKey("ngos.id"), nullable=True)
     craft_id: Mapped[str] = mapped_column(ForeignKey("crafts.id"))
     title: Mapped[str] = mapped_column(String(160))
     description: Mapped[str] = mapped_column(Text, default="")
@@ -103,6 +121,7 @@ class Product(Base):
     verified_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
     verified_on: Mapped[str | None] = mapped_column(String(10), nullable=True)
     made_on: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    archived_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
     sample: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
@@ -167,16 +186,20 @@ class Licence(Base):
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (Index("uq_users_artisan_id", "artisan_id", unique=True),)
+
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     username: Mapped[str] = mapped_column(String(60), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(300))
     role: Mapped[str] = mapped_column(String(10))  # admin|ngo|artisan
     ngo_id: Mapped[str | None] = mapped_column(ForeignKey("ngos.id"), nullable=True)
-    artisan_id: Mapped[str | None] = mapped_column(ForeignKey("artisans.id"), nullable=True, unique=True)
+    artisan_id: Mapped[str | None] = mapped_column(ForeignKey("artisans.id"), nullable=True)
     mfa_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     mfa_recovery_codes: Mapped[list] = mapped_column(JSON, default=list)
     mfa_last_code: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    account_status: Mapped[str] = mapped_column(String(12), default="ACTIVE", server_default="ACTIVE")
+    disabled_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class AuditLog(Base):
@@ -443,6 +466,82 @@ for _op in ("UPDATE", "DELETE"):
             f"CREATE TRIGGER IF NOT EXISTS audit_log_no_{_op.lower()} BEFORE {_op} ON audit_log "
             "BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;"
         ).execute_if(dialect="sqlite"),
+    )
+
+
+POSTGRESQL_AUDIT_PROTECTION_FUNCTION = """
+CREATE OR REPLACE FUNCTION prevent_audit_log_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RAISE EXCEPTION 'audit_log is append-only';
+END;
+$$
+"""
+
+POSTGRESQL_AUDIT_PROTECTION_TRIGGERS = (
+    """
+    DO $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1
+            FROM pg_trigger
+            WHERE tgname = 'audit_log_no_update'
+              AND tgrelid = 'audit_log'::regclass
+              AND NOT tgisinternal
+        ) THEN
+            CREATE TRIGGER audit_log_no_update
+            BEFORE UPDATE ON audit_log
+            FOR EACH ROW
+            EXECUTE FUNCTION prevent_audit_log_mutation();
+        END IF;
+    END;
+    $$;
+    """,
+    """
+    DO $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1
+            FROM pg_trigger
+            WHERE tgname = 'audit_log_no_delete'
+              AND tgrelid = 'audit_log'::regclass
+              AND NOT tgisinternal
+        ) THEN
+            CREATE TRIGGER audit_log_no_delete
+            BEFORE DELETE ON audit_log
+            FOR EACH ROW
+            EXECUTE FUNCTION prevent_audit_log_mutation();
+        END IF;
+    END;
+    $$;
+    """,
+)
+
+
+def install_postgresql_audit_protection(engine) -> None:
+    """Create direct-SQL append-only protection for PostgreSQL databases."""
+    if engine.dialect.name != "postgresql":
+        return
+
+    with engine.begin() as connection:
+        connection.exec_driver_sql(POSTGRESQL_AUDIT_PROTECTION_FUNCTION)
+        for trigger_sql in POSTGRESQL_AUDIT_PROTECTION_TRIGGERS:
+            connection.exec_driver_sql(trigger_sql)
+
+
+# Create the PostgreSQL trigger function and triggers on fresh PostgreSQL tables.
+event.listen(
+    AuditLog.__table__,
+    "after_create",
+    DDL(POSTGRESQL_AUDIT_PROTECTION_FUNCTION).execute_if(dialect="postgresql"),
+)
+for trigger_sql in POSTGRESQL_AUDIT_PROTECTION_TRIGGERS:
+    event.listen(
+        AuditLog.__table__,
+        "after_create",
+        DDL(trigger_sql).execute_if(dialect="postgresql"),
     )
 
 

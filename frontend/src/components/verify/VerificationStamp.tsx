@@ -7,10 +7,16 @@ import { CraftArtwork } from "@/components/art/CraftArtwork";
 export interface VerificationStampProps {
   result: VerifyResult;
   token: string;
+  craftName?: string | null;
   className?: string;
 }
 
-export function VerificationStamp({ result, token, className = "" }: VerificationStampProps) {
+export function VerificationStamp({
+  result,
+  token,
+  craftName,
+  className = "",
+}: VerificationStampProps) {
   const { t, i18n } = useTranslation();
   const {
     state,
@@ -75,7 +81,7 @@ export function VerificationStamp({ result, token, className = "" }: Verificatio
       stampBorder: "border-4 border-destructive/90 border-solid",
       stampBg: "bg-destructive/10",
       stampText: "text-danger-text",
-      titleKey: "status.stampNOT_VERIFIED",
+      titleKey: "status.stampNOT_FOUND",
       descKey: "status.descNOT_FOUND",
     },
     EXPIRED: {
@@ -93,7 +99,7 @@ export function VerificationStamp({ result, token, className = "" }: Verificatio
   const stampTitle = t(config.titleKey);
   const oneLineExplanation = result.reported_fake
     ? t("status.descCONFIRMED_FAKE")
-    : t(config.descKey);
+    : result.message || t(config.descKey);
 
   return (
     <div
@@ -142,8 +148,18 @@ export function VerificationStamp({ result, token, className = "" }: Verificatio
         ngo ||
         verified_on ||
         product_id ||
+        craftName ||
         (labels && labels.length > 0)) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+          {craftName && (
+            <div className="flex items-start gap-3 p-3.5 rounded-lg border border-border/80 bg-background/50">
+              <Tag className="size-5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <span className="text-xs text-muted-foreground block font-medium">Craft</span>
+                <span className="font-semibold text-foreground text-sm sm:text-base">{craftName}</span>
+              </div>
+            </div>
+          )}
           {artisan && (
             <div className="flex items-start gap-3 p-3.5 rounded-lg border border-border/80 bg-background/50">
               <span

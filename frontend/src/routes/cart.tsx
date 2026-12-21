@@ -1,10 +1,17 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ShoppingCart, Trash2 } from "lucide-react";
-import { formatPrice, getProducts, priceOf, type Product } from "@/api";
-import { useCart } from "@/lib/cart-store";
+import { ArrowLeft, Minus, Plus, ShoppingCart, Trash2 } from "lucide-react";
+import { createPublicOrder, formatPrice, getProducts, priceOf } from "@/api";
+import type { Product } from "@/types";
 import { ServerWakeNotice } from "@/components/ui/ServerWakeNotice";
+import {
+  removeFromCart,
+  setCart,
+  uniqueVerifiedCartProducts,
+  updateCartQuantity,
+  useCart,
+} from "@/lib/commerce-store";
 
 export const Route = createFileRoute("/cart")({
   head: () => ({
@@ -18,11 +25,12 @@ export const Route = createFileRoute("/cart")({
 
 export function CartPage() {
   const { t, i18n } = useTranslation();
-  const { lines, remove, clear } = useCart();
+  const cart = useCart();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  const [checkedOut, setCheckedOut] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [orders, setOrders] = useState<string[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -30,9 +38,11 @@ export function CartPage() {
       .then((items) => {
         if (active) setProducts(items);
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.error("Failed to load cart products:", error);
-        if (active) setLoadError(true);
+        if (active) {
+          setLoadError(error instanceof Error ? error.message : t("cart.loadError"));
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -40,22 +50,39 @@ export function CartPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [t]);
 
-  const cartProducts = useMemo(
-    () =>
-      lines
-        .map((line) => ({
-          ...line,
-          product: products.find((product) => product.id === line.productId),
-        }))
-        .filter((line): line is typeof line & { product: Product } => Boolean(line.product)),
-    [lines, products],
-  );
-  const total = cartProducts.reduce(
-    (sum, line) => sum + priceOf(line.product).total * line.quantity,
+  const entries = useMemo(() => uniqueVerifiedCartProducts(cart, products), [cart, products]);
+  const total = entries.reduce(
+    (sum, entry) => sum + priceOf(entry.product).total * entry.item.quantity,
     0,
   );
+
+  async function checkout() {
+    if (!entries.length || submitting) return;
+    setSubmitting(true);
+    setLoadError(null);
+    const created: string[] = [];
+    try {
+      for (const entry of entries) {
+        const order = await createPublicOrder(
+          entry.product.id,
+          entry.item.quantity,
+          "TRIFAIR website cart",
+        );
+        created.push(order.id);
+      }
+      setOrders(created);
+      setCart([]);
+    } catch (error: unknown) {
+      setOrders(created);
+      setLoadError(
+        error instanceof Error ? error.message : "Sandbox checkout could not be completed.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -63,13 +90,6 @@ export function CartPage() {
         <p>{t("cart.loading")}</p>
         <ServerWakeNotice />
       </div>
-    );
-  }
-  if (loadError) {
-    return (
-      <p role="alert" className="py-16 text-center text-danger-text">
-        {t("cart.loadError")}
-      </p>
     );
   }
 
@@ -90,22 +110,24 @@ export function CartPage() {
         {t("cart.demoNotice")}
       </p>
 
-      {checkedOut ? (
-        <section
-          role="status"
-          className="village-wall-card uneven-corners space-y-4 p-8 text-center"
+      {loadError && (
+        <p
+          role="alert"
+          className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-foreground"
         >
-          <ShoppingCart className="mx-auto size-9 text-primary" aria-hidden="true" />
-          <h2 className="font-heading text-2xl text-foreground">{t("cart.checkoutComplete")}</h2>
-          <p className="text-muted-foreground">{t("cart.noPayment")}</p>
-          <Link
-            to="/shop"
-            className="tap inline-flex rounded-md bg-primary px-4 py-2 font-semibold text-primary-foreground"
-          >
-            {t("cart.continueShopping")}
-          </Link>
-        </section>
-      ) : cartProducts.length === 0 ? (
+          {loadError}
+        </p>
+      )}
+      {orders.length > 0 && (
+        <p
+          role="status"
+          className="rounded-lg border border-success/40 bg-success/10 p-4 text-sm text-foreground"
+        >
+          Sandbox order created: {orders.join(", ")}. No payment was collected.
+        </p>
+      )}
+
+      {entries.length === 0 ? (
         <section className="village-wall-card uneven-corners space-y-4 p-8 text-center">
           <ShoppingCart className="mx-auto size-9 text-muted-foreground" aria-hidden="true" />
           <h2 className="font-heading text-2xl text-foreground">{t("cart.empty")}</h2>
@@ -119,7 +141,7 @@ export function CartPage() {
       ) : (
         <section className="space-y-4">
           <ul className="space-y-3">
-            {cartProducts.map(({ product, quantity }) => (
+            {entries.map(({ item, product }) => (
               <li
                 key={product.id}
                 className="village-wall-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
@@ -128,21 +150,41 @@ export function CartPage() {
                   <h2 className="font-heading text-lg font-semibold text-foreground">
                     {product.title}
                   </h2>
+                  <p className="text-sm text-muted-foreground">{product.description}</p>
                   <p className="text-sm text-muted-foreground">
-                    {t("cart.quantity")}: {quantity}
+                    {t("cart.quantity")}: {item.quantity}
                   </p>
                   <p className="font-semibold text-foreground">
-                    {formatPrice(priceOf(product).total * quantity, i18n.language)}
+                    {formatPrice(priceOf(product).total * item.quantity, i18n.language)}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => remove(product.id)}
-                  className="tap inline-flex items-center gap-2 self-start rounded-md border border-input px-3 py-2 text-sm text-foreground hover:bg-muted sm:self-center"
-                >
-                  <Trash2 className="size-4" aria-hidden="true" />
-                  {t("cart.remove")}
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label={`Decrease ${product.title} quantity`}
+                    onClick={() => updateCartQuantity(product.id, item.quantity - 1)}
+                    className="tap inline-flex size-9 items-center justify-center rounded-lg border border-input"
+                  >
+                    <Minus className="size-4" aria-hidden="true" />
+                  </button>
+                  <span className="w-8 text-center font-semibold">{item.quantity}</span>
+                  <button
+                    type="button"
+                    aria-label={`Increase ${product.title} quantity`}
+                    onClick={() => updateCartQuantity(product.id, item.quantity + 1)}
+                    className="tap inline-flex size-9 items-center justify-center rounded-lg border border-input"
+                  >
+                    <Plus className="size-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${product.title}`}
+                    onClick={() => removeFromCart(product.id)}
+                    className="tap inline-flex size-9 items-center justify-center rounded-lg border border-destructive/40 text-destructive"
+                  >
+                    <Trash2 className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
@@ -154,14 +196,16 @@ export function CartPage() {
           </div>
           <button
             type="button"
-            onClick={() => {
-              clear();
-              setCheckedOut(true);
-            }}
-            className="tap w-full rounded-md bg-primary px-5 py-3 font-semibold text-primary-foreground hover:bg-primary/90"
+            disabled={submitting}
+            onClick={() => void checkout()}
+            className="tap w-full rounded-md bg-primary px-5 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
           >
-            {t("cart.simulateCheckout")}
+            {submitting ? "Creating sandbox orders..." : t("cart.simulateCheckout")}
           </button>
+          <p className="text-xs text-muted-foreground">
+            This creates sandbox order records through the existing backend. No payment is
+            collected.
+          </p>
         </section>
       )}
     </div>

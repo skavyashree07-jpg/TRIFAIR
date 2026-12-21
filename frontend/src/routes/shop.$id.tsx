@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, User, Sparkles, BookOpen, ShoppingCart, Gift, Share2 } from "lucide-react";
+import { ArrowLeft, BookOpen, Gift, Heart, Share2, ShoppingCart, Sparkles, User } from "lucide-react";
 import {
   getProduct,
   getArtisan,
@@ -16,10 +16,10 @@ import { CraftArtwork } from "@/components/art/CraftArtwork";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { QrPassportPanel } from "@/components/shop/QrPassportPanel";
 import { TriangleMotifBand } from "@/components/art/TriangleMotifBand";
-import { useCart } from "@/lib/cart-store";
 import { ServerWakeNotice } from "@/components/ui/ServerWakeNotice";
 import { recordProductView } from "@/lib/saved-products";
 import { RecentlyViewed } from "@/components/shop/ProductShelf";
+import { addToCart, toggleSavedProduct, useSavedProducts } from "@/lib/commerce-store";
 
 export const Route = createFileRoute("/shop/$id")({
   head: () => ({
@@ -39,10 +39,35 @@ export const Route = createFileRoute("/shop/$id")({
   component: ProductPage,
 });
 
+export function CraftSymbolChips({ symbols }: { symbols: Craft["symbols"] }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {symbols.map((symbol) =>
+        typeof symbol === "string" ? (
+          <span
+            key={symbol}
+            className="px-2.5 py-1 text-xs rounded bg-muted text-muted-foreground font-medium"
+          >
+            {symbol}
+          </span>
+        ) : (
+          <span
+            key={symbol.name}
+            title={symbol.meaning}
+            className="px-2.5 py-1 text-xs rounded bg-muted text-muted-foreground font-medium"
+          >
+            {symbol.name}
+          </span>
+        ),
+      )}
+    </div>
+  );
+}
+
 export function ProductPage() {
   const { id } = Route.useParams();
   const { t } = useTranslation();
-  const { add } = useCart();
+  const saved = useSavedProducts();
 
   const [product, setProduct] = useState<Product | null>(null);
   const [artisan, setArtisan] = useState<Artisan | null>(null);
@@ -163,9 +188,56 @@ export function ProductPage() {
 
             <h1 className="font-heading text-3xl sm:text-4xl text-foreground">{product.title}</h1>
 
+            {product.images?.[0] && (
+              <img
+                src={product.images[0]}
+                alt={product.title}
+                className="max-h-[28rem] w-full rounded-lg object-cover"
+                loading="lazy"
+                decoding="async"
+              />
+            )}
+
             <p className="text-base sm:text-lg text-muted-foreground leading-relaxed">
               {product.description}
             </p>
+
+            <div className="flex flex-wrap gap-3 pt-2">
+              {product.status === "VERIFIED" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    addToCart(product.id);
+                    setAddedToCart(true);
+                  }}
+                  className="tap inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground"
+                >
+                  <ShoppingCart aria-hidden className="size-4" />
+                  {addedToCart ? t("product.addedToCart") : t("product.addToDemoCart")}
+                </button>
+              )}
+              {addedToCart && (
+                <Link
+                  to="/cart"
+                  className="tap inline-flex items-center rounded-md text-sm font-semibold text-primary underline underline-offset-4"
+                >
+                  {t("product.reviewCart")}
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() => toggleSavedProduct(product.id)}
+                aria-pressed={saved.includes(product.id)}
+                className={`tap inline-flex items-center gap-2 rounded-lg border px-5 py-2.5 text-sm font-semibold ${saved.includes(product.id) ? "border-primary bg-primary/10 text-primary" : "border-input bg-background text-foreground hover:bg-muted"}`}
+              >
+                <Heart
+                  aria-hidden
+                  className="size-4"
+                  fill={saved.includes(product.id) ? "currentColor" : "none"}
+                />
+                {saved.includes(product.id) ? "Saved" : "Save craft"}
+              </button>
+            </div>
 
             {/* Labels / Tags */}
             {product.labels && product.labels.length > 0 && (
@@ -182,25 +254,6 @@ export function ProductPage() {
                   </span>
                 ))}
               </div>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                add(product.id);
-                setAddedToCart(true);
-              }}
-              className="tap inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
-            >
-              <ShoppingCart className="size-4" aria-hidden="true" />
-              {addedToCart ? t("product.addedToCart") : t("product.addToDemoCart")}
-            </button>
-            {addedToCart && (
-              <Link
-                to="/cart"
-                className="ml-3 text-sm font-semibold text-primary underline underline-offset-4"
-              >
-                {t("product.reviewCart")}
-              </Link>
             )}
             <div className="flex flex-wrap gap-3">
               <button
@@ -293,17 +346,7 @@ export function ProductPage() {
                     <Sparkles className="size-3.5 text-accent" aria-hidden="true" />
                     <span>{t("product.symbolsHeading")}</span>
                   </span>
-                  <div className="flex flex-wrap gap-2">
-                    {craft.symbols.map((sym) => (
-                      <span
-                        key={typeof sym === "string" ? sym : sym.name}
-                        title={typeof sym === "string" ? undefined : sym.meaning}
-                        className="px-2.5 py-1 text-xs rounded bg-muted text-muted-foreground font-medium"
-                      >
-                        {typeof sym === "string" ? sym : sym.name}
-                      </span>
-                    ))}
-                  </div>
+                  <CraftSymbolChips symbols={craft.symbols} />
                 </div>
               )}
             </section>

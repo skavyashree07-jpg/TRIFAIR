@@ -15,7 +15,7 @@ bearer = HTTPBearer(auto_error=False)
 
 
 def new_id(prefix: str) -> str:
-    return f"{prefix}_{secrets.token_hex(5)}"
+    return f"{prefix    }_{secrets.token_hex(5)}"
 
 
 def client_key(request: Request) -> str:
@@ -37,7 +37,13 @@ def get_optional_user(creds: HTTPAuthorizationCredentials | None = Depends(beare
     payload = decode_access_token(creds.credentials)
     if not payload:
         return None
-    return db.get(User, payload.get("sub"))
+    user = db.get(User, payload.get("sub"))
+    if user is not None and (
+        user.disabled_at is not None
+        or (user.role == "artisan" and user.account_status != "ACTIVE")
+    ):
+        return None
+    return user
 
 
 def get_current_user(user: User | None = Depends(get_optional_user)) -> User:
@@ -61,19 +67,25 @@ def require_ngo(user: User = Depends(get_current_user), db: Session = Depends(ge
     return user
 
 
+def require_artisan(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
+    if user.role != "artisan":
+        raise HTTPException(status_code=403, detail="Artisan only")
+    if user.account_status != "ACTIVE":
+        raise HTTPException(status_code=403, detail="Artisan account is not active")
+    artisan = db.get(Artisan, user.artisan_id) if user.artisan_id else None
+    if artisan is None or artisan.status != "ACTIVE" or artisan.archived_at is not None:
+        raise HTTPException(status_code=403, detail="Artisan profile is not active")
+    return user
+
+
 def require_staff(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
     """Admin, active NGO user, or active consented artisan."""
     if user.role == "admin":
         return user
     if user.role == "artisan":
-        return require_artisan(user, db)
+        artisan_user = require_artisan(user, db)
+        artisan = db.get(Artisan, artisan_user.artisan_id)
+        if artisan is None or artisan.consent_status != "consented":
+            raise HTTPException(status_code=403, detail="Active artisan consent is required")
+        return artisan_user
     return require_ngo(user, db)
-
-
-def require_artisan(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
-    if user.role != "artisan" or not user.artisan_id:
-        raise HTTPException(status_code=403, detail="Artisan only")
-    artisan = db.get(Artisan, user.artisan_id)
-    if artisan is None or artisan.status != "ACTIVE" or artisan.consent_status != "consented":
-        raise HTTPException(status_code=403, detail="Artisan account is not active")
-    return user

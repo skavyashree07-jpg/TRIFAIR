@@ -93,6 +93,9 @@ function HeritageGuidePage() {
       return "No authorized heritage record matches that question. Try a craft name, region or technique.";
     }
     const craft = matches[0];
+    if (!craft) {
+      return "No authorized heritage record matches that question. Try a craft name, region or technique.";
+    }
     return `${craft.name} is recorded in ${craft.region}. History: ${craft.history} Care: ${craft.care_instructions.join("; ") || "No care guidance is recorded."}`;
   }, [assistantQuery, crafts, knowledge]);
 

@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { Download, Heart, Menu, Settings2, ShoppingCart, X } from "lucide-react";
+import { Download, Heart, LogIn, LogOut, Menu, Settings2, ShoppingCart, X } from "lucide-react";
 import { setLanguage, syncClientLanguage, type Lang } from "@/i18n";
 import { useDisplaySettings, type DisplaySettings } from "@/lib/display-settings";
-import { useCart } from "@/lib/cart-store";
+import { useAuth } from "@/lib/auth";
+import { getDashboardLabel, getDashboardPath } from "@/lib/auth-session";
 import { Logo } from "@/components/art/Logo";
+import { cartProductCount, useCart, useSavedProducts } from "@/lib/commerce-store";
 
 const NAV = [
   { to: "/", key: "nav.home" },
   { to: "/shop", key: "nav.shop" },
   { to: "/heritage-guide", key: "nav.heritage" },
   { to: "/verify", key: "nav.verify" },
+  { to: "/about", key: "nav.about" },
   { to: "/operations", key: "nav.workspace" },
   { to: "/help", key: "nav.help" },
 ] as const;
@@ -23,7 +26,7 @@ type InstallPrompt = Event & {
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
 };
 
-function LanguageSwitcher() {
+export function LanguageSwitcher() {
   const { t, i18n } = useTranslation();
   return (
     <div role="group" aria-label={t("lang.label")} className="flex rounded-md border border-input">
@@ -73,7 +76,7 @@ function Choice<K extends keyof DisplaySettings>({
   );
 }
 
-function DisplayMenu() {
+export function DisplayMenu() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -168,8 +171,13 @@ function DisplayMenu() {
 }
 
 export function SiteLayout({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  const isManagementPortal =
+    pathname.startsWith("/admin/") || pathname.startsWith("/ngo/");
   const { t } = useTranslation();
-  const { itemCount } = useCart();
+  const { session, logout } = useAuth();
+  const cart = useCart();
+  const saved = useSavedProducts();
   const [menuOpen, setMenuOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null);
   const [showInstallOption, setShowInstallOption] = useState(false);
@@ -210,7 +218,8 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   }
 
   const navLinks = (onClick?: () => void) =>
-    NAV.map((n) => (
+    [
+      ...NAV.map((n) => (
       <Link
         key={n.to}
         to={n.to}
@@ -220,7 +229,42 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       >
         {t(n.key)}
       </Link>
-    ));
+      )),
+      (
+        <Link
+          key="saved"
+          to="/saved"
+          onClick={onClick}
+          className="tap inline-flex items-center gap-1.5 rounded-md px-3 font-medium text-foreground hover:bg-muted"
+          aria-label={`Saved crafts${saved.length ? ` (${saved.length})` : ""}`}
+        >
+          <Heart aria-hidden className="size-4" />
+          <span>Saved{saved.length ? ` ${saved.length}` : ""}</span>
+        </Link>
+      ),
+      (
+        <Link
+          key="cart"
+          to="/cart"
+          onClick={onClick}
+          className="tap inline-flex items-center gap-1.5 rounded-md px-3 font-medium text-foreground hover:bg-muted"
+          aria-label={`Cart${cartProductCount(cart) ? ` (${cartProductCount(cart)})` : ""}`}
+        >
+          <ShoppingCart aria-hidden className="size-4" />
+          <span>Cart{cartProductCount(cart) ? ` ${cartProductCount(cart)}` : ""}</span>
+        </Link>
+      ),
+      session && (
+        <Link
+          key="dashboard"
+          to={getDashboardPath(session.role)}
+          onClick={onClick}
+          className="tap inline-flex items-center rounded-md px-3 font-medium text-foreground hover:bg-muted"
+        >
+          {getDashboardLabel(session.role)}
+        </Link>
+      ),
+    ];
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -236,7 +280,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       >
         {t("banner")}
       </div>
-      <header className="border-b border-border bg-background">
+      {!isManagementPortal && <header className="border-b border-border bg-background">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2">
           <Link
             to="/"
@@ -270,14 +314,34 @@ export function SiteLayout({ children }: { children: ReactNode }) {
             </Link>
             <Link
               to="/cart"
-              aria-label={t("cart.open", { count: itemCount })}
+              aria-label={t("cart.open", { count: cartProductCount(cart) })}
               className="tap inline-flex items-center gap-1.5 rounded-md border border-input px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
             >
               <ShoppingCart aria-hidden className="size-4" />
-              <span>{itemCount}</span>
+              <span>{cartProductCount(cart)}</span>
             </Link>
             <LanguageSwitcher />
             <DisplayMenu />
+            {session ? (
+              <button
+                type="button"
+                onClick={logout}
+                className={`${btn} border border-input hover:bg-muted`}
+                aria-label="Sign out"
+              >
+                <LogOut aria-hidden className="size-4" />
+                <span className="hidden lg:inline">Sign out</span>
+              </button>
+            ) : (
+              <Link
+                to="/login"
+                className={`${btn} border border-input hover:bg-muted`}
+                aria-label="Sign in"
+              >
+                <LogIn aria-hidden className="size-4" />
+                <span className="hidden lg:inline">Sign in</span>
+              </Link>
+            )}
             <button
               type="button"
               className={`${btn} border border-input md:hidden`}
@@ -309,15 +373,21 @@ export function SiteLayout({ children }: { children: ReactNode }) {
           </p>
         )}
         <div className="motif-band" aria-hidden />
-      </header>
-      <main
-        id="main"
-        tabIndex={-1}
-        className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 focus:outline-none"
-      >
-        {children}
-      </main>
-      <footer className="border-t border-border bg-muted">
+      </header>}
+      {isManagementPortal ? (
+        <div id="main" tabIndex={-1} className="flex-1 focus:outline-none">
+          {children}
+        </div>
+      ) : (
+        <main
+          id="main"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 focus:outline-none"
+        >
+          {children}
+        </main>
+      )}
+      {!isManagementPortal && <footer className="border-t border-border bg-muted">
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 md:flex-row md:items-center md:justify-between">
           <p className="text-sm text-muted-foreground">{t("footer.note")}</p>
           <nav aria-label={t("footer.links")} className="flex flex-wrap gap-1">
@@ -360,7 +430,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
             ))}
           </nav>
         </div>
-      </footer>
+      </footer>}
     </div>
   );
 }

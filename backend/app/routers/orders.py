@@ -17,6 +17,7 @@ from ..deps import get_current_user, limiter_dependency, new_id
 from ..models import Artisan, Order, PaymentEvent, PayoutLedger, Product, User
 from ..pricing import q2
 from ..ratelimit import SlidingWindowLimiter
+from ..relationships import ngo_can_manage_product
 from ..serializers import order_out, order_out_staff, product_price
 
 router = APIRouter(prefix="/api", tags=["orders"])
@@ -55,7 +56,8 @@ def create_order(body: OrderIn, db: Session = Depends(get_db)):
     db.add(order)
     db.flush()
     db.add(PayoutLedger(
-        id=new_id("pay"), ngo_id=artisan.ngo_id, artisan_id=artisan.id, order_id=order.id,
+        id=new_id("pay"), ngo_id=product.owner_ngo_id or artisan.ngo_id,
+        artisan_id=artisan.id, order_id=order.id,
         kind="SALE", amount=order.artisan_share, status="PENDING",
     ))
     db.commit()
@@ -81,8 +83,10 @@ def update_status(order_id: str, body: StatusIn, user: User = Depends(get_curren
     order = db.get(Order, order_id)
     if not order:
         raise HTTPException(404, "Order not found")
-    artisan = db.get(Artisan, db.get(Product, order.product_id).artisan_id)
-    if user.role == "ngo" and artisan.ngo_id != user.ngo_id:
+    product = db.get(Product, order.product_id)
+    if user.role == "ngo" and (
+        product is None or not ngo_can_manage_product(db, user.ngo_id, product)
+    ):
         raise HTTPException(404, "Order not found")  # do not reveal other NGOs' orders
     if body.status not in STATUS_FLOW:
         raise HTTPException(422, f"status must be one of {STATUS_FLOW}")

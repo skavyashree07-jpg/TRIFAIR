@@ -1,8 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState, useId } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Scale, RotateCcw, HelpCircle, CheckCircle2 } from "lucide-react";
-import { priceCalc, formatPrice } from "@/api";
+import {
+  calculateFairPrice,
+  explainFairPriceWithAi,
+  formatPrice,
+  PriceApiError,
+  type PriceResult,
+} from "@/api";
 import { PriceBar } from "@/components/PriceBar";
 import { TriangleMotifBand } from "@/components/art/TriangleMotifBand";
 
@@ -36,6 +42,16 @@ export function FairPricePage() {
   const [ngo, setNgo] = useState<number>(120);
   const [shipping, setShipping] = useState<number>(130);
   const [fee, setFee] = useState<number>(100);
+  const [priceResult, setPriceResult] = useState<PriceResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [aiExplanation, setAiExplanation] = useState<string | null>(null);
+  const [aiExplanationError, setAiExplanationError] = useState<string | null>(null);
+  const [aiExplanationLoading, setAiExplanationLoading] = useState(false);
+  const requestSequence = useRef(0);
+  const activeController = useRef<AbortController | null>(null);
+  const aiRequestSequence = useRef(0);
+  const activeAiController = useRef<AbortController | null>(null);
 
   const resetToDefaults = () => {
     setMaterials(150);
@@ -46,15 +62,79 @@ export function FairPricePage() {
     setFee(100);
   };
 
-  // priceCalc is the single source of truth for pricing calculations
-  const priceResult = priceCalc({
-    materials,
-    hours,
-    rate,
-    ngo,
-    shipping,
-    fee,
-  });
+  useEffect(() => {
+    const sequence = ++requestSequence.current;
+    activeController.current?.abort();
+    aiRequestSequence.current += 1;
+    activeAiController.current?.abort();
+    setAiExplanation(null);
+    setAiExplanationError(null);
+    setAiExplanationLoading(false);
+    const controller = new AbortController();
+    activeController.current = controller;
+
+    setLoading(true);
+    setError(null);
+
+    const timer = window.setTimeout(() => {
+      calculateFairPrice({ materials, hours, rate, ngo, shipping, fee }, controller.signal)
+        .then((result) => {
+          if (sequence !== requestSequence.current) return;
+          setPriceResult(result);
+          setError(null);
+        })
+        .catch((err: unknown) => {
+          if (sequence !== requestSequence.current) return;
+          if (err instanceof Error && err.name === "AbortError") return;
+          if (err instanceof PriceApiError) {
+            setError(
+              err.status === 422
+                ? (err.detail ?? "Please check the entered price values.")
+                : "The fair-price service is unavailable. Please try again.",
+            );
+          } else {
+            setError("The fair-price service is unavailable. Please try again.");
+          }
+        })
+        .finally(() => {
+          if (sequence === requestSequence.current) setLoading(false);
+        });
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+      activeAiController.current?.abort();
+    };
+  }, [materials, hours, rate, ngo, shipping, fee]);
+
+  const requestAiExplanation = async () => {
+    const sequence = ++aiRequestSequence.current;
+    const controller = new AbortController();
+    activeAiController.current = controller;
+    setAiExplanationLoading(true);
+    setAiExplanationError(null);
+    setAiExplanation(null);
+    try {
+      const response = await explainFairPriceWithAi(
+        { materials, hours, rate, ngo, shipping, fee },
+        controller.signal,
+      );
+      if (sequence === aiRequestSequence.current) {
+        setAiExplanation(response.explanation);
+      }
+    } catch (explanationError) {
+      if (sequence !== aiRequestSequence.current) return;
+      if (explanationError instanceof Error && explanationError.name === "AbortError") return;
+      setAiExplanationError(
+        explanationError instanceof Error
+          ? explanationError.message
+          : "The AI explanation service is unavailable.",
+      );
+    } finally {
+      if (sequence === aiRequestSequence.current) setAiExplanationLoading(false);
+    }
+  };
 
   return (
     <div className="space-y-10">
@@ -243,7 +323,61 @@ export function FairPricePage() {
 
         {/* Live Segmented PriceBar component output */}
         <div className="space-y-4">
-          <PriceBar price={priceResult} title={t("pages.home.breakdownCardTitle")} />
+          {loading && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="village-wall-card uneven-corners p-6 text-sm text-muted-foreground"
+            >
+              Calculating fair price…
+            </div>
+          )}
+          {error && (
+            <div
+              role="alert"
+              className="village-wall-card uneven-corners border border-destructive/40 p-5 text-danger-text"
+            >
+              {error}
+            </div>
+          )}
+          {!loading && !error && priceResult && (
+            <>
+              <PriceBar price={priceResult} title={t("pages.home.breakdownCardTitle")} />
+              <section className="village-wall-card uneven-corners p-5 space-y-3">
+                <h2 className="font-heading text-xl text-foreground">AI price explanation</h2>
+                <p className="text-sm text-muted-foreground">
+                  The calculated components are sent to Google Gemini for an explanation. The
+                  amounts above remain calculated by TRIFAIR. Sign in to request an explanation.
+                </p>
+                <button
+                  className="tap rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground disabled:opacity-60"
+                  disabled={aiExplanationLoading}
+                  onClick={() => void requestAiExplanation()}
+                  type="button"
+                >
+                  {aiExplanationLoading ? "Generating explanation…" : "Explain this breakdown"}
+                </button>
+                {aiExplanationLoading && (
+                  <p className="text-sm text-muted-foreground" role="status">
+                    Generating an explanation…
+                  </p>
+                )}
+                {aiExplanationError && (
+                  <p className="text-sm text-danger-text" role="alert">
+                    {aiExplanationError}
+                  </p>
+                )}
+                {aiExplanation && (
+                  <div aria-live="polite">
+                    <p className="text-sm font-semibold text-foreground" role="status">
+                      AI-generated explanation
+                    </p>
+                    <p className="text-sm text-muted-foreground">{aiExplanation}</p>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
         </div>
       </section>
     </div>

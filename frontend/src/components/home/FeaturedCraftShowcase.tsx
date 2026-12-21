@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Heart, ShoppingCart, ArrowRight } from "lucide-react";
-import { useCart } from "@/lib/cart-store";
-import { toggleSavedProduct, useWishlistIds } from "@/lib/saved-products";
+import {
+  addToCart,
+  toggleSavedProduct,
+  useSavedProducts,
+} from "@/lib/commerce-store";
 import {
   formatPrice,
   getArtisans,
@@ -27,8 +30,7 @@ const DEMO_IMAGE_BY_CRAFT: Record<string, string> = {
 };
 
 export function FeaturedCraftShowcase() {
-  const savedIds = useWishlistIds();
-  const { add } = useCart();
+  const savedIds = useSavedProducts();
   const [addedId, setAddedId] = useState<string | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [artisans, setArtisans] = useState<Artisan[]>([]);
@@ -174,7 +176,7 @@ export function FeaturedCraftShowcase() {
                     <button
                       type="button"
                       onClick={() => {
-                        add(product.id);
+                        addToCart(product.id);
                         setAddedId(product.id);
                       }}
                       className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground"

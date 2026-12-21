@@ -72,7 +72,13 @@ type SpeechWindow = Window & {
   webkitSpeechRecognition?: new () => SpeechRecognitionLike;
 };
 
-function ProviderLabel({ provider, fallback }: { provider?: string; fallback?: boolean }) {
+function ProviderLabel({
+  provider,
+  fallback,
+}: {
+  provider?: string | undefined;
+  fallback?: boolean | undefined;
+}) {
   if (provider || fallback) {
     return (
       <p className="text-xs text-muted-foreground">
@@ -640,7 +646,9 @@ export default function AiWorkspace({
       disclaimer: "Saved offline draft. Review and edit before submitting.",
       provider: "offline_draft",
       fallback_used: true,
-      interaction_id: draft.payload.ai_interaction_id ?? undefined,
+      ...(draft.payload.ai_interaction_id
+        ? { interaction_id: draft.payload.ai_interaction_id }
+        : {}),
     });
     setSubmissionCraftId(draft.payload.craft_id);
     setSubmissionCosts({
@@ -965,13 +973,13 @@ export default function AiWorkspace({
                   </select>
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  {[
+                  {([
                     ["materials", "Materials"],
                     ["hours", "Hours"],
                     ["rate", "Hourly rate"],
                     ["ngoCost", "NGO cost"],
                     ["shipping", "Shipping"],
-                  ].map(([key, label]) => (
+                  ] as const).map(([key, label]) => (
                     <label key={key} className="block space-y-1 text-sm font-medium">
                       {label}
                       <input
@@ -1619,9 +1627,9 @@ export default function AiWorkspace({
               const interaction = interactions.find((item) => item.id === approval.interaction_id);
               const output = approval.output;
               const preview =
-                (typeof output.summary === "string" && output.summary) ||
-                (typeof output.title === "string" && output.title) ||
-                (typeof output.description === "string" && output.description) ||
+                (typeof output["summary"] === "string" && output["summary"]) ||
+                (typeof output["title"] === "string" && output["title"]) ||
+                (typeof output["description"] === "string" && output["description"]) ||
                 "AI suggestion";
               return (
                 <article

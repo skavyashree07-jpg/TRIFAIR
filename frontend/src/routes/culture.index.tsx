@@ -1,12 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, BookOpen, Sparkles, Layers } from "lucide-react";
-import { getCrafts, type Craft } from "@/api";
+import { ArrowRight, BookOpen, Sparkles, Layers, PackageOpen } from "lucide-react";
+import { getCrafts, getProducts, type Craft, type Product } from "@/api";
 import { GiChip } from "@/components/culture/GiChip";
 import { TriangleMotifBand } from "@/components/art/TriangleMotifBand";
 import { CraftRegionMap } from "@/components/culture/CraftRegionMap";
 import { ServerWakeNotice } from "@/components/ui/ServerWakeNotice";
+import { ProductCard } from "@/components/shop/ProductCard";
 
 export const Route = createFileRoute("/culture/")({
   head: () => ({
@@ -31,20 +32,27 @@ export const Route = createFileRoute("/culture/")({
 export function CultureIndexPage() {
   const { t } = useTranslation();
   const [crafts, setCrafts] = useState<Craft[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     let active = true;
-    getCrafts()
-      .then((data) => {
+    Promise.all([getCrafts(), getProducts()])
+      .then(([craftData, productData]) => {
         if (active) {
-          setCrafts(data);
+          setCrafts(craftData);
+          setProducts(productData);
+          setLoadError(false);
           setLoading(false);
         }
       })
       .catch((err) => {
         console.error("Failed to load crafts:", err);
-        if (active) setLoading(false);
+        if (active) {
+          setLoadError(true);
+          setLoading(false);
+        }
       });
     return () => {
       active = false;
@@ -71,6 +79,27 @@ export function CultureIndexPage() {
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="h-64 bg-muted/60 rounded-2xl uneven-corners" />
           ))}
+        </div>
+      ) : loadError ? (
+        <div
+          role="alert"
+          className="village-wall-card uneven-corners text-center p-10 space-y-4"
+        >
+          <p className="text-lg text-muted-foreground">
+            We couldn't load the craft and product information.
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="tap inline-flex items-center justify-center rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground"
+          >
+            Try again
+          </button>
+        </div>
+      ) : crafts.length === 0 ? (
+        <div className="village-wall-card uneven-corners text-center p-10 space-y-3">
+          <PackageOpen className="mx-auto size-8 text-muted-foreground" aria-hidden="true" />
+          <p className="text-lg text-muted-foreground">No crafts are available right now.</p>
         </div>
       ) : (
         <>
@@ -131,6 +160,40 @@ export function CultureIndexPage() {
                     {t("culture.exploreCrafts")}
                   </Link>
                 </div>
+                {(() => {
+                  const craftProducts = products.filter(
+                    (product) => product.craft_id === craft.id && product.status === "VERIFIED",
+                  );
+                  if (craftProducts.length === 0) {
+                    return (
+                      <p className="border-t border-border/60 pt-4 text-sm text-muted-foreground">
+                        No verified products are available for this craft yet.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="border-t border-border/60 pt-4 space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <h3 className="font-heading text-lg text-foreground">Verified products</h3>
+                        <span className="text-xs text-muted-foreground">{craftProducts.length}</span>
+                      </div>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        {craftProducts.slice(0, 4).map((product) => (
+                          <ProductCard key={product.id} product={product} craft={craft} />
+                        ))}
+                      </div>
+                      {craftProducts.length > 4 && (
+                        <Link
+                          to="/shop"
+                          search={{ craft: craft.id }}
+                          className="tap inline-flex items-center justify-center rounded-lg border border-primary px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/5"
+                        >
+                          View all {craftProducts.length} products
+                        </Link>
+                      )}
+                    </div>
+                  );
+                })()}
               </article>
             ))}
           </div>

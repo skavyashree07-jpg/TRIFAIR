@@ -21,19 +21,35 @@ import { Route as HelpRouteImport } from './routes/help'
 import { Route as HeritageRouteImport } from './routes/heritage'
 import { Route as HeritageGuideRouteImport } from './routes/heritage-guide'
 import { Route as ImageRecognitionRouteImport } from './routes/image-recognition'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as MethodologyRouteImport } from './routes/methodology'
 import { Route as NgoAiRouteImport } from './routes/ngo-ai'
 import { Route as OperationsRouteImport } from './routes/operations'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ReportRouteImport } from './routes/report'
+import { Route as SavedRouteImport } from './routes/saved'
 import { Route as SourcesRouteImport } from './routes/sources'
 import { Route as StoriesRouteImport } from './routes/stories'
 import { Route as VoiceAssistantRouteImport } from './routes/voice-assistant'
 import { Route as WishlistRouteImport } from './routes/wishlist'
+import { Route as AdminArtisansRouteImport } from './routes/admin/artisans'
+import { Route as AdminAuditRouteImport } from './routes/admin/audit'
+import { Route as AdminDashboardRouteImport } from './routes/admin/dashboard'
+import { Route as AdminNgosRouteImport } from './routes/admin/ngos'
+import { Route as AdminProductsRouteImport } from './routes/admin/products'
+import { Route as ArtisanConsentRouteImport } from './routes/artisan/consent'
+import { Route as ArtisanDashboardRouteImport } from './routes/artisan/dashboard'
+import { Route as ArtisanRegisterRouteImport } from './routes/artisan/register'
 import { Route as ArtisansIndexRouteImport } from './routes/artisans.index'
 import { Route as ArtisansIdRouteImport } from './routes/artisans.$id'
 import { Route as CultureIndexRouteImport } from './routes/culture.index'
 import { Route as CultureIdRouteImport } from './routes/culture.$id'
+import { Route as NgoArtisansRouteImport } from './routes/ngo/artisans'
+import { Route as NgoDashboardRouteImport } from './routes/ngo/dashboard'
+import { Route as NgoDesignVaultRouteImport } from './routes/ngo/design-vault'
+import { Route as NgoOrdersRouteImport } from './routes/ngo/orders'
+import { Route as NgoPayoutsRouteImport } from './routes/ngo/payouts'
+import { Route as NgoProductsRouteImport } from './routes/ngo/products'
 import { Route as ShopIndexRouteImport } from './routes/shop.index'
 import { Route as ShopIdRouteImport } from './routes/shop.$id'
 import { Route as VerifyIndexRouteImport } from './routes/verify.index'
@@ -99,6 +115,11 @@ const ImageRecognitionRoute = ImageRecognitionRouteImport.update({
   path: '/image-recognition',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MethodologyRoute = MethodologyRouteImport.update({
   id: '/methodology',
   path: '/methodology',
@@ -124,6 +145,11 @@ const ReportRoute = ReportRouteImport.update({
   path: '/report',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SavedRoute = SavedRouteImport.update({
+  id: '/saved',
+  path: '/saved',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SourcesRoute = SourcesRouteImport.update({
   id: '/sources',
   path: '/sources',
@@ -144,6 +170,46 @@ const WishlistRoute = WishlistRouteImport.update({
   path: '/wishlist',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminArtisansRoute = AdminArtisansRouteImport.update({
+  id: '/artisans',
+  path: '/artisans',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminAuditRoute = AdminAuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminDashboardRoute = AdminDashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminNgosRoute = AdminNgosRouteImport.update({
+  id: '/ngos',
+  path: '/ngos',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminProductsRoute = AdminProductsRouteImport.update({
+  id: '/products',
+  path: '/products',
+  getParentRoute: () => AdminRoute,
+} as any)
+const ArtisanConsentRoute = ArtisanConsentRouteImport.update({
+  id: '/artisan/consent',
+  path: '/artisan/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ArtisanDashboardRoute = ArtisanDashboardRouteImport.update({
+  id: '/artisan/dashboard',
+  path: '/artisan/dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ArtisanRegisterRoute = ArtisanRegisterRouteImport.update({
+  id: '/artisan/register',
+  path: '/artisan/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ArtisansIndexRoute = ArtisansIndexRouteImport.update({
   id: '/artisans/',
   path: '/artisans/',
@@ -162,6 +228,36 @@ const CultureIndexRoute = CultureIndexRouteImport.update({
 const CultureIdRoute = CultureIdRouteImport.update({
   id: '/culture/$id',
   path: '/culture/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NgoArtisansRoute = NgoArtisansRouteImport.update({
+  id: '/ngo/artisans',
+  path: '/ngo/artisans',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NgoDashboardRoute = NgoDashboardRouteImport.update({
+  id: '/ngo/dashboard',
+  path: '/ngo/dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NgoDesignVaultRoute = NgoDesignVaultRouteImport.update({
+  id: '/ngo/design-vault',
+  path: '/ngo/design-vault',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NgoOrdersRoute = NgoOrdersRouteImport.update({
+  id: '/ngo/orders',
+  path: '/ngo/orders',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NgoPayoutsRoute = NgoPayoutsRouteImport.update({
+  id: '/ngo/payouts',
+  path: '/ngo/payouts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NgoProductsRoute = NgoProductsRouteImport.update({
+  id: '/ngo/products',
+  path: '/ngo/products',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShopIndexRoute = ShopIndexRouteImport.update({
@@ -188,7 +284,7 @@ const VerifyTokenRoute = VerifyTokenRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
-  '/admin': typeof AdminRoute
+  '/admin': typeof AdminRouteWithChildren
   '/admin-ai': typeof AdminAiRoute
   '/artisan-ai': typeof ArtisanAiRoute
   '/cart': typeof CartRoute
@@ -198,17 +294,33 @@ export interface FileRoutesByFullPath {
   '/heritage': typeof HeritageRoute
   '/heritage-guide': typeof HeritageGuideRoute
   '/image-recognition': typeof ImageRecognitionRoute
+  '/login': typeof LoginRoute
   '/methodology': typeof MethodologyRoute
   '/ngo-ai': typeof NgoAiRoute
   '/operations': typeof OperationsRoute
   '/privacy': typeof PrivacyRoute
   '/report': typeof ReportRoute
+  '/saved': typeof SavedRoute
   '/sources': typeof SourcesRoute
   '/stories': typeof StoriesRoute
   '/voice-assistant': typeof VoiceAssistantRoute
   '/wishlist': typeof WishlistRoute
+  '/admin/artisans': typeof AdminArtisansRoute
+  '/admin/audit': typeof AdminAuditRoute
+  '/admin/dashboard': typeof AdminDashboardRoute
+  '/admin/ngos': typeof AdminNgosRoute
+  '/admin/products': typeof AdminProductsRoute
+  '/artisan/consent': typeof ArtisanConsentRoute
+  '/artisan/dashboard': typeof ArtisanDashboardRoute
+  '/artisan/register': typeof ArtisanRegisterRoute
   '/artisans/$id': typeof ArtisansIdRoute
   '/culture/$id': typeof CultureIdRoute
+  '/ngo/artisans': typeof NgoArtisansRoute
+  '/ngo/dashboard': typeof NgoDashboardRoute
+  '/ngo/design-vault': typeof NgoDesignVaultRoute
+  '/ngo/orders': typeof NgoOrdersRoute
+  '/ngo/payouts': typeof NgoPayoutsRoute
+  '/ngo/products': typeof NgoProductsRoute
   '/shop/$id': typeof ShopIdRoute
   '/verify/$token': typeof VerifyTokenRoute
   '/artisans/': typeof ArtisansIndexRoute
@@ -219,7 +331,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
-  '/admin': typeof AdminRoute
+  '/admin': typeof AdminRouteWithChildren
   '/admin-ai': typeof AdminAiRoute
   '/artisan-ai': typeof ArtisanAiRoute
   '/cart': typeof CartRoute
@@ -229,17 +341,33 @@ export interface FileRoutesByTo {
   '/heritage': typeof HeritageRoute
   '/heritage-guide': typeof HeritageGuideRoute
   '/image-recognition': typeof ImageRecognitionRoute
+  '/login': typeof LoginRoute
   '/methodology': typeof MethodologyRoute
   '/ngo-ai': typeof NgoAiRoute
   '/operations': typeof OperationsRoute
   '/privacy': typeof PrivacyRoute
   '/report': typeof ReportRoute
+  '/saved': typeof SavedRoute
   '/sources': typeof SourcesRoute
   '/stories': typeof StoriesRoute
   '/voice-assistant': typeof VoiceAssistantRoute
   '/wishlist': typeof WishlistRoute
+  '/admin/artisans': typeof AdminArtisansRoute
+  '/admin/audit': typeof AdminAuditRoute
+  '/admin/dashboard': typeof AdminDashboardRoute
+  '/admin/ngos': typeof AdminNgosRoute
+  '/admin/products': typeof AdminProductsRoute
+  '/artisan/consent': typeof ArtisanConsentRoute
+  '/artisan/dashboard': typeof ArtisanDashboardRoute
+  '/artisan/register': typeof ArtisanRegisterRoute
   '/artisans/$id': typeof ArtisansIdRoute
   '/culture/$id': typeof CultureIdRoute
+  '/ngo/artisans': typeof NgoArtisansRoute
+  '/ngo/dashboard': typeof NgoDashboardRoute
+  '/ngo/design-vault': typeof NgoDesignVaultRoute
+  '/ngo/orders': typeof NgoOrdersRoute
+  '/ngo/payouts': typeof NgoPayoutsRoute
+  '/ngo/products': typeof NgoProductsRoute
   '/shop/$id': typeof ShopIdRoute
   '/verify/$token': typeof VerifyTokenRoute
   '/artisans': typeof ArtisansIndexRoute
@@ -251,7 +379,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
-  '/admin': typeof AdminRoute
+  '/admin': typeof AdminRouteWithChildren
   '/admin-ai': typeof AdminAiRoute
   '/artisan-ai': typeof ArtisanAiRoute
   '/cart': typeof CartRoute
@@ -261,17 +389,33 @@ export interface FileRoutesById {
   '/heritage': typeof HeritageRoute
   '/heritage-guide': typeof HeritageGuideRoute
   '/image-recognition': typeof ImageRecognitionRoute
+  '/login': typeof LoginRoute
   '/methodology': typeof MethodologyRoute
   '/ngo-ai': typeof NgoAiRoute
   '/operations': typeof OperationsRoute
   '/privacy': typeof PrivacyRoute
   '/report': typeof ReportRoute
+  '/saved': typeof SavedRoute
   '/sources': typeof SourcesRoute
   '/stories': typeof StoriesRoute
   '/voice-assistant': typeof VoiceAssistantRoute
   '/wishlist': typeof WishlistRoute
+  '/admin/artisans': typeof AdminArtisansRoute
+  '/admin/audit': typeof AdminAuditRoute
+  '/admin/dashboard': typeof AdminDashboardRoute
+  '/admin/ngos': typeof AdminNgosRoute
+  '/admin/products': typeof AdminProductsRoute
+  '/artisan/consent': typeof ArtisanConsentRoute
+  '/artisan/dashboard': typeof ArtisanDashboardRoute
+  '/artisan/register': typeof ArtisanRegisterRoute
   '/artisans/$id': typeof ArtisansIdRoute
   '/culture/$id': typeof CultureIdRoute
+  '/ngo/artisans': typeof NgoArtisansRoute
+  '/ngo/dashboard': typeof NgoDashboardRoute
+  '/ngo/design-vault': typeof NgoDesignVaultRoute
+  '/ngo/orders': typeof NgoOrdersRoute
+  '/ngo/payouts': typeof NgoPayoutsRoute
+  '/ngo/products': typeof NgoProductsRoute
   '/shop/$id': typeof ShopIdRoute
   '/verify/$token': typeof VerifyTokenRoute
   '/artisans/': typeof ArtisansIndexRoute
@@ -294,17 +438,33 @@ export interface FileRouteTypes {
     | '/heritage'
     | '/heritage-guide'
     | '/image-recognition'
+    | '/login'
     | '/methodology'
     | '/ngo-ai'
     | '/operations'
     | '/privacy'
     | '/report'
+    | '/saved'
     | '/sources'
     | '/stories'
     | '/voice-assistant'
     | '/wishlist'
+    | '/admin/artisans'
+    | '/admin/audit'
+    | '/admin/dashboard'
+    | '/admin/ngos'
+    | '/admin/products'
+    | '/artisan/consent'
+    | '/artisan/dashboard'
+    | '/artisan/register'
     | '/artisans/$id'
     | '/culture/$id'
+    | '/ngo/artisans'
+    | '/ngo/dashboard'
+    | '/ngo/design-vault'
+    | '/ngo/orders'
+    | '/ngo/payouts'
+    | '/ngo/products'
     | '/shop/$id'
     | '/verify/$token'
     | '/artisans/'
@@ -325,17 +485,33 @@ export interface FileRouteTypes {
     | '/heritage'
     | '/heritage-guide'
     | '/image-recognition'
+    | '/login'
     | '/methodology'
     | '/ngo-ai'
     | '/operations'
     | '/privacy'
     | '/report'
+    | '/saved'
     | '/sources'
     | '/stories'
     | '/voice-assistant'
     | '/wishlist'
+    | '/admin/artisans'
+    | '/admin/audit'
+    | '/admin/dashboard'
+    | '/admin/ngos'
+    | '/admin/products'
+    | '/artisan/consent'
+    | '/artisan/dashboard'
+    | '/artisan/register'
     | '/artisans/$id'
     | '/culture/$id'
+    | '/ngo/artisans'
+    | '/ngo/dashboard'
+    | '/ngo/design-vault'
+    | '/ngo/orders'
+    | '/ngo/payouts'
+    | '/ngo/products'
     | '/shop/$id'
     | '/verify/$token'
     | '/artisans'
@@ -356,17 +532,33 @@ export interface FileRouteTypes {
     | '/heritage'
     | '/heritage-guide'
     | '/image-recognition'
+    | '/login'
     | '/methodology'
     | '/ngo-ai'
     | '/operations'
     | '/privacy'
     | '/report'
+    | '/saved'
     | '/sources'
     | '/stories'
     | '/voice-assistant'
     | '/wishlist'
+    | '/admin/artisans'
+    | '/admin/audit'
+    | '/admin/dashboard'
+    | '/admin/ngos'
+    | '/admin/products'
+    | '/artisan/consent'
+    | '/artisan/dashboard'
+    | '/artisan/register'
     | '/artisans/$id'
     | '/culture/$id'
+    | '/ngo/artisans'
+    | '/ngo/dashboard'
+    | '/ngo/design-vault'
+    | '/ngo/orders'
+    | '/ngo/payouts'
+    | '/ngo/products'
     | '/shop/$id'
     | '/verify/$token'
     | '/artisans/'
@@ -378,7 +570,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
-  AdminRoute: typeof AdminRoute
+  AdminRoute: typeof AdminRouteWithChildren
   AdminAiRoute: typeof AdminAiRoute
   ArtisanAiRoute: typeof ArtisanAiRoute
   CartRoute: typeof CartRoute
@@ -388,17 +580,28 @@ export interface RootRouteChildren {
   HeritageRoute: typeof HeritageRoute
   HeritageGuideRoute: typeof HeritageGuideRoute
   ImageRecognitionRoute: typeof ImageRecognitionRoute
+  LoginRoute: typeof LoginRoute
   MethodologyRoute: typeof MethodologyRoute
   NgoAiRoute: typeof NgoAiRoute
   OperationsRoute: typeof OperationsRoute
   PrivacyRoute: typeof PrivacyRoute
   ReportRoute: typeof ReportRoute
+  SavedRoute: typeof SavedRoute
   SourcesRoute: typeof SourcesRoute
   StoriesRoute: typeof StoriesRoute
   VoiceAssistantRoute: typeof VoiceAssistantRoute
   WishlistRoute: typeof WishlistRoute
+  ArtisanConsentRoute: typeof ArtisanConsentRoute
+  ArtisanDashboardRoute: typeof ArtisanDashboardRoute
+  ArtisanRegisterRoute: typeof ArtisanRegisterRoute
   ArtisansIdRoute: typeof ArtisansIdRoute
   CultureIdRoute: typeof CultureIdRoute
+  NgoArtisansRoute: typeof NgoArtisansRoute
+  NgoDashboardRoute: typeof NgoDashboardRoute
+  NgoDesignVaultRoute: typeof NgoDesignVaultRoute
+  NgoOrdersRoute: typeof NgoOrdersRoute
+  NgoPayoutsRoute: typeof NgoPayoutsRoute
+  NgoProductsRoute: typeof NgoProductsRoute
   ShopIdRoute: typeof ShopIdRoute
   VerifyTokenRoute: typeof VerifyTokenRoute
   ArtisansIndexRoute: typeof ArtisansIndexRoute
@@ -493,6 +696,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ImageRecognitionRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/methodology': {
       id: '/methodology'
       path: '/methodology'
@@ -528,6 +738,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ReportRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/saved': {
+      id: '/saved'
+      path: '/saved'
+      fullPath: '/saved'
+      preLoaderRoute: typeof SavedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sources': {
       id: '/sources'
       path: '/sources'
@@ -556,6 +773,62 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WishlistRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/artisans': {
+      id: '/admin/artisans'
+      path: '/artisans'
+      fullPath: '/admin/artisans'
+      preLoaderRoute: typeof AdminArtisansRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/audit': {
+      id: '/admin/audit'
+      path: '/audit'
+      fullPath: '/admin/audit'
+      preLoaderRoute: typeof AdminAuditRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/dashboard': {
+      id: '/admin/dashboard'
+      path: '/dashboard'
+      fullPath: '/admin/dashboard'
+      preLoaderRoute: typeof AdminDashboardRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/ngos': {
+      id: '/admin/ngos'
+      path: '/ngos'
+      fullPath: '/admin/ngos'
+      preLoaderRoute: typeof AdminNgosRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/products': {
+      id: '/admin/products'
+      path: '/products'
+      fullPath: '/admin/products'
+      preLoaderRoute: typeof AdminProductsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/artisan/consent': {
+      id: '/artisan/consent'
+      path: '/artisan/consent'
+      fullPath: '/artisan/consent'
+      preLoaderRoute: typeof ArtisanConsentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/artisan/dashboard': {
+      id: '/artisan/dashboard'
+      path: '/artisan/dashboard'
+      fullPath: '/artisan/dashboard'
+      preLoaderRoute: typeof ArtisanDashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/artisan/register': {
+      id: '/artisan/register'
+      path: '/artisan/register'
+      fullPath: '/artisan/register'
+      preLoaderRoute: typeof ArtisanRegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/artisans/': {
       id: '/artisans/'
       path: '/artisans'
@@ -582,6 +855,48 @@ declare module '@tanstack/react-router' {
       path: '/culture/$id'
       fullPath: '/culture/$id'
       preLoaderRoute: typeof CultureIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ngo/artisans': {
+      id: '/ngo/artisans'
+      path: '/ngo/artisans'
+      fullPath: '/ngo/artisans'
+      preLoaderRoute: typeof NgoArtisansRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ngo/dashboard': {
+      id: '/ngo/dashboard'
+      path: '/ngo/dashboard'
+      fullPath: '/ngo/dashboard'
+      preLoaderRoute: typeof NgoDashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ngo/design-vault': {
+      id: '/ngo/design-vault'
+      path: '/ngo/design-vault'
+      fullPath: '/ngo/design-vault'
+      preLoaderRoute: typeof NgoDesignVaultRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ngo/orders': {
+      id: '/ngo/orders'
+      path: '/ngo/orders'
+      fullPath: '/ngo/orders'
+      preLoaderRoute: typeof NgoOrdersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ngo/payouts': {
+      id: '/ngo/payouts'
+      path: '/ngo/payouts'
+      fullPath: '/ngo/payouts'
+      preLoaderRoute: typeof NgoPayoutsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ngo/products': {
+      id: '/ngo/products'
+      path: '/ngo/products'
+      fullPath: '/ngo/products'
+      preLoaderRoute: typeof NgoProductsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/shop/': {
@@ -615,10 +930,28 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AdminRouteChildren {
+  AdminArtisansRoute: typeof AdminArtisansRoute
+  AdminAuditRoute: typeof AdminAuditRoute
+  AdminDashboardRoute: typeof AdminDashboardRoute
+  AdminNgosRoute: typeof AdminNgosRoute
+  AdminProductsRoute: typeof AdminProductsRoute
+}
+
+const AdminRouteChildren: AdminRouteChildren = {
+  AdminArtisansRoute: AdminArtisansRoute,
+  AdminAuditRoute: AdminAuditRoute,
+  AdminDashboardRoute: AdminDashboardRoute,
+  AdminNgosRoute: AdminNgosRoute,
+  AdminProductsRoute: AdminProductsRoute,
+}
+
+const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
-  AdminRoute: AdminRoute,
+  AdminRoute: AdminRouteWithChildren,
   AdminAiRoute: AdminAiRoute,
   ArtisanAiRoute: ArtisanAiRoute,
   CartRoute: CartRoute,
@@ -628,17 +961,28 @@ const rootRouteChildren: RootRouteChildren = {
   HeritageRoute: HeritageRoute,
   HeritageGuideRoute: HeritageGuideRoute,
   ImageRecognitionRoute: ImageRecognitionRoute,
+  LoginRoute: LoginRoute,
   MethodologyRoute: MethodologyRoute,
   NgoAiRoute: NgoAiRoute,
   OperationsRoute: OperationsRoute,
   PrivacyRoute: PrivacyRoute,
   ReportRoute: ReportRoute,
+  SavedRoute: SavedRoute,
   SourcesRoute: SourcesRoute,
   StoriesRoute: StoriesRoute,
   VoiceAssistantRoute: VoiceAssistantRoute,
   WishlistRoute: WishlistRoute,
+  ArtisanConsentRoute: ArtisanConsentRoute,
+  ArtisanDashboardRoute: ArtisanDashboardRoute,
+  ArtisanRegisterRoute: ArtisanRegisterRoute,
   ArtisansIdRoute: ArtisansIdRoute,
   CultureIdRoute: CultureIdRoute,
+  NgoArtisansRoute: NgoArtisansRoute,
+  NgoDashboardRoute: NgoDashboardRoute,
+  NgoDesignVaultRoute: NgoDesignVaultRoute,
+  NgoOrdersRoute: NgoOrdersRoute,
+  NgoPayoutsRoute: NgoPayoutsRoute,
+  NgoProductsRoute: NgoProductsRoute,
   ShopIdRoute: ShopIdRoute,
   VerifyTokenRoute: VerifyTokenRoute,
   ArtisansIndexRoute: ArtisansIndexRoute,

@@ -10,10 +10,11 @@ import {
   ShieldCheck,
   ShoppingBag,
 } from "lucide-react";
-import { getCraft, type Craft } from "@/api";
+import { getCraft, getProducts, type Craft, type Product } from "@/api";
 import { GiChip } from "@/components/culture/GiChip";
 import { TriangleMotifBand } from "@/components/art/TriangleMotifBand";
 import { ServerWakeNotice } from "@/components/ui/ServerWakeNotice";
+import { ProductCard } from "@/components/shop/ProductCard";
 
 export const Route = createFileRoute("/culture/$id")({
   head: () => ({
@@ -38,20 +39,34 @@ export function CraftDetailPage() {
   const { t } = useTranslation();
 
   const [craft, setCraft] = useState<Craft | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     let active = true;
-    getCraft(id)
-      .then((data) => {
+    Promise.all([getCraft(id), getProducts()])
+      .then(([craftData, productData]) => {
         if (active) {
-          setCraft(data);
+          setCraft(craftData);
+          setProducts(
+            craftData
+              ? productData.filter(
+                  (product) =>
+                    product.craft_id === craftData.id && product.status === "VERIFIED",
+                )
+              : [],
+          );
+          setLoadError(false);
           setLoading(false);
         }
       })
       .catch((err) => {
         console.error("Failed to load craft tradition:", err);
-        if (active) setLoading(false);
+        if (active) {
+          setLoadError(true);
+          setLoading(false);
+        }
       });
     return () => {
       active = false;
@@ -64,6 +79,29 @@ export function CraftDetailPage() {
         <ServerWakeNotice />
         <div className="h-6 w-36 bg-muted rounded" />
         <div className="h-64 bg-muted/60 rounded-2xl uneven-corners" />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div
+        role="alert"
+        className="village-wall-card uneven-corners text-center p-10 space-y-4"
+      >
+        <h1 className="font-heading text-3xl text-foreground">
+          We couldn't load this craft.
+        </h1>
+        <p className="text-muted-foreground">
+          Please check your connection and try again.
+        </p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="tap inline-flex items-center justify-center rounded-lg bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground"
+        >
+          Try again
+        </button>
       </div>
     );
   }
@@ -196,6 +234,51 @@ export function CraftDetailPage() {
           </div>
         </section>
       </div>
+
+      {/* Verified products linked to this craft */}
+      <section aria-labelledby="craft-products-heading" className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2
+              id="craft-products-heading"
+              className="font-heading text-2xl sm:text-3xl text-foreground"
+            >
+              Verified products
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Products traced to this craft and shown through the verified marketplace.
+            </p>
+          </div>
+          {products.length > 0 && (
+            <Link
+              to="/shop"
+              search={{ craft: craft.id }}
+              className="text-sm font-semibold text-primary hover:underline"
+            >
+              View all in Shop
+            </Link>
+          )}
+        </div>
+
+        {products.length === 0 ? (
+          <div className="village-wall-card uneven-corners p-8 text-center space-y-3">
+            <ShoppingBag className="mx-auto size-8 text-muted-foreground" aria-hidden="true" />
+            <p className="text-muted-foreground">
+              No verified products are available for this craft yet.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {products.map((product) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                craft={craft}
+              />
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* CTA to browse shop items */}
       <section className="village-wall-card uneven-corners p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-4 bg-primary/5 border border-primary/20">

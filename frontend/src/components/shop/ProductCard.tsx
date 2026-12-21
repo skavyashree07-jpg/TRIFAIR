@@ -5,9 +5,11 @@ import { formatPrice, priceOf } from "@/api";
 import type { Artisan, Craft, Product } from "@/types";
 import { CraftArtwork } from "@/components/art/CraftArtwork";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { toggleSavedProduct, useWishlistIds } from "@/lib/saved-products";
-import { useContext, useState } from "react";
-import { CartContext } from "@/lib/cart-store";
+import {
+  addToCart,
+  toggleSavedProduct,
+  useSavedProducts,
+} from "@/lib/commerce-store";
 
 const REAL_PRODUCT_IMAGES: Record<string, string> = {
   "craft-warli":
@@ -28,10 +30,8 @@ export interface ProductCardProps {
 
 export function ProductCard({ product, craft, artisan }: ProductCardProps) {
   const { t, i18n } = useTranslation();
-  const cart = useContext(CartContext);
-  const [added, setAdded] = useState(false);
-  const savedIds = useWishlistIds();
-  const isSaved = savedIds.includes(product.id);
+  const saved = useSavedProducts();
+  const isSaved = saved.includes(product.id);
   const price = priceOf(product);
   const wageShare = price.total > 0 ? Math.round((price.components.labour / price.total) * 100) : 0;
   const normalizedCraftId = product.craft_id.replace(/_/g, "-");
@@ -160,17 +160,16 @@ export function ProductCard({ product, craft, artisan }: ProductCardProps) {
           <span>{t("shop.viewDetails")}</span>
           <ArrowRight className="size-4" aria-hidden="true" />
         </Link>
-        <button
-          type="button"
-          onClick={() => {
-            cart?.add(product.id);
-            setAdded(true);
-          }}
-          className="tap w-full inline-flex items-center justify-center gap-2 rounded-lg border border-input px-4 py-2.5 text-sm font-semibold text-foreground transition-all hover:bg-muted"
-        >
-          <ShoppingCart className="size-4" aria-hidden="true" />
-          {added ? "Added to cart" : "Add to cart"}
-        </button>
+        {product.status === "VERIFIED" && (
+          <button
+            type="button"
+            onClick={() => addToCart(product.id)}
+            className="tap w-full inline-flex items-center justify-center gap-2 rounded-lg border border-input bg-background px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted"
+          >
+            <ShoppingCart aria-hidden className="size-4" />
+            Add to cart
+          </button>
+        )}
       </div>
     </article>
   );
