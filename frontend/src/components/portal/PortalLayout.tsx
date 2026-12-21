@@ -22,8 +22,7 @@ type PortalPath =
   | "/ngo/orders"
   | "/ngo/payouts"
   | "/ngo/design-vault"
-  | "/ngo/studio"
-  | "/ngo-ai";
+  | "/ngo/studio";
 
 interface PortalNavItem {
   label: string;
@@ -47,7 +46,6 @@ const navigation: Record<PortalRole, PortalNavItem[]> = {
     { label: "Payouts", to: "/ngo/payouts" },
     { label: "Design Vault", to: "/ngo/design-vault" },
     { label: "Data management", to: "/ngo/studio" },
-    { label: "AI workspace", to: "/ngo-ai" },
   ],
 };
 

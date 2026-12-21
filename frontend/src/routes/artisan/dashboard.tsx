@@ -4,7 +4,6 @@ import {
   LayoutDashboard,
   Package,
   ShoppingBag,
-  Sparkles,
   UserRound,
   Wallet,
 } from "lucide-react";
@@ -212,10 +211,6 @@ export function ArtisanDashboardPage() {
               <Package size={16} aria-hidden="true" />
               Product &amp; Media Studio
             </Link>
-            <Link className="nav" to="/artisan-ai">
-              <Sparkles size={16} aria-hidden="true" />
-              AI Companion
-            </Link>
           </section>
           <div className="side-note">
             <b>One Artisan profile</b>
@@ -230,9 +225,6 @@ export function ArtisanDashboardPage() {
             </Link>
             <Link className="btn" to="/artisan/studio">
               Product &amp; Media Studio
-            </Link>
-            <Link className="btn" to="/artisan-ai">
-              AI Companion
             </Link>
           </header>
           <div className="banner">

@@ -12,7 +12,6 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AdminRouteImport } from './routes/admin'
-import { Route as ArtisanAiRouteImport } from './routes/artisan-ai'
 import { Route as CartRouteImport } from './routes/cart'
 import { Route as ConsentRouteImport } from './routes/consent'
 import { Route as FairPriceRouteImport } from './routes/fair-price'
@@ -22,7 +21,6 @@ import { Route as HeritageGuideRouteImport } from './routes/heritage-guide'
 import { Route as ImageRecognitionRouteImport } from './routes/image-recognition'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MethodologyRouteImport } from './routes/methodology'
-import { Route as NgoAiRouteImport } from './routes/ngo-ai'
 import { Route as OperationsRouteImport } from './routes/operations'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ReportRouteImport } from './routes/report'
@@ -71,11 +69,6 @@ const AdminRoute = AdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ArtisanAiRoute = ArtisanAiRouteImport.update({
-  id: '/artisan-ai',
-  path: '/artisan-ai',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const CartRoute = CartRouteImport.update({
   id: '/cart',
   path: '/cart',
@@ -119,11 +112,6 @@ const LoginRoute = LoginRouteImport.update({
 const MethodologyRoute = MethodologyRouteImport.update({
   id: '/methodology',
   path: '/methodology',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const NgoAiRoute = NgoAiRouteImport.update({
-  id: '/ngo-ai',
-  path: '/ngo-ai',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OperationsRoute = OperationsRouteImport.update({
@@ -291,7 +279,6 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRouteWithChildren
-  '/artisan-ai': typeof ArtisanAiRoute
   '/cart': typeof CartRoute
   '/consent': typeof ConsentRoute
   '/fair-price': typeof FairPriceRoute
@@ -301,7 +288,6 @@ export interface FileRoutesByFullPath {
   '/image-recognition': typeof ImageRecognitionRoute
   '/login': typeof LoginRoute
   '/methodology': typeof MethodologyRoute
-  '/ngo-ai': typeof NgoAiRoute
   '/operations': typeof OperationsRoute
   '/privacy': typeof PrivacyRoute
   '/report': typeof ReportRoute
@@ -339,7 +325,6 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRouteWithChildren
-  '/artisan-ai': typeof ArtisanAiRoute
   '/cart': typeof CartRoute
   '/consent': typeof ConsentRoute
   '/fair-price': typeof FairPriceRoute
@@ -349,7 +334,6 @@ export interface FileRoutesByTo {
   '/image-recognition': typeof ImageRecognitionRoute
   '/login': typeof LoginRoute
   '/methodology': typeof MethodologyRoute
-  '/ngo-ai': typeof NgoAiRoute
   '/operations': typeof OperationsRoute
   '/privacy': typeof PrivacyRoute
   '/report': typeof ReportRoute
@@ -388,7 +372,6 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRouteWithChildren
-  '/artisan-ai': typeof ArtisanAiRoute
   '/cart': typeof CartRoute
   '/consent': typeof ConsentRoute
   '/fair-price': typeof FairPriceRoute
@@ -398,7 +381,6 @@ export interface FileRoutesById {
   '/image-recognition': typeof ImageRecognitionRoute
   '/login': typeof LoginRoute
   '/methodology': typeof MethodologyRoute
-  '/ngo-ai': typeof NgoAiRoute
   '/operations': typeof OperationsRoute
   '/privacy': typeof PrivacyRoute
   '/report': typeof ReportRoute
@@ -438,7 +420,6 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
-    | '/artisan-ai'
     | '/cart'
     | '/consent'
     | '/fair-price'
@@ -448,7 +429,6 @@ export interface FileRouteTypes {
     | '/image-recognition'
     | '/login'
     | '/methodology'
-    | '/ngo-ai'
     | '/operations'
     | '/privacy'
     | '/report'
@@ -486,7 +466,6 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
-    | '/artisan-ai'
     | '/cart'
     | '/consent'
     | '/fair-price'
@@ -496,7 +475,6 @@ export interface FileRouteTypes {
     | '/image-recognition'
     | '/login'
     | '/methodology'
-    | '/ngo-ai'
     | '/operations'
     | '/privacy'
     | '/report'
@@ -534,7 +512,6 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
-    | '/artisan-ai'
     | '/cart'
     | '/consent'
     | '/fair-price'
@@ -544,7 +521,6 @@ export interface FileRouteTypes {
     | '/image-recognition'
     | '/login'
     | '/methodology'
-    | '/ngo-ai'
     | '/operations'
     | '/privacy'
     | '/report'
@@ -583,7 +559,6 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
   AdminRoute: typeof AdminRouteWithChildren
-  ArtisanAiRoute: typeof ArtisanAiRoute
   CartRoute: typeof CartRoute
   ConsentRoute: typeof ConsentRoute
   FairPriceRoute: typeof FairPriceRoute
@@ -593,7 +568,6 @@ export interface RootRouteChildren {
   ImageRecognitionRoute: typeof ImageRecognitionRoute
   LoginRoute: typeof LoginRoute
   MethodologyRoute: typeof MethodologyRoute
-  NgoAiRoute: typeof NgoAiRoute
   OperationsRoute: typeof OperationsRoute
   PrivacyRoute: typeof PrivacyRoute
   ReportRoute: typeof ReportRoute
@@ -643,13 +617,6 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/artisan-ai': {
-      id: '/artisan-ai'
-      path: '/artisan-ai'
-      fullPath: '/artisan-ai'
-      preLoaderRoute: typeof ArtisanAiRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cart': {
@@ -713,13 +680,6 @@ declare module '@tanstack/react-router' {
       path: '/methodology'
       fullPath: '/methodology'
       preLoaderRoute: typeof MethodologyRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/ngo-ai': {
-      id: '/ngo-ai'
-      path: '/ngo-ai'
-      fullPath: '/ngo-ai'
-      preLoaderRoute: typeof NgoAiRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/operations': {
@@ -973,7 +933,6 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
   AdminRoute: AdminRouteWithChildren,
-  ArtisanAiRoute: ArtisanAiRoute,
   CartRoute: CartRoute,
   ConsentRoute: ConsentRoute,
   FairPriceRoute: FairPriceRoute,
@@ -983,7 +942,6 @@ const rootRouteChildren: RootRouteChildren = {
   ImageRecognitionRoute: ImageRecognitionRoute,
   LoginRoute: LoginRoute,
   MethodologyRoute: MethodologyRoute,
-  NgoAiRoute: NgoAiRoute,
   OperationsRoute: OperationsRoute,
   PrivacyRoute: PrivacyRoute,
   ReportRoute: ReportRoute,

@@ -15,18 +15,22 @@ describe("App routing", () => {
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
 
-  it("matches all newly added frontend workspaces", () => {
+  it("matches retained public and AI routes", () => {
     const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
     for (const path of [
       "/heritage-guide",
-      "/artisan-ai",
-      "/ngo-ai",
       "/image-recognition",
     ]) {
       expect(router.matchRoutes(path).at(-1)?.routeId).not.toBe(rootRouteId);
     }
-    expect(router.matchRoutes("/admin-ai").at(-1)?.routeId).toBe(rootRouteId);
-    expect(router.matchRoutes("/voice-assistant").at(-1)?.routeId).toBe(rootRouteId);
+    for (const path of [
+      "/artisan-ai",
+      "/ngo-ai",
+      "/admin-ai",
+      "/voice-assistant",
+    ]) {
+      expect(router.matchRoutes(path).at(-1)?.routeId).toBe(rootRouteId);
+    }
   });
 
   it("redirects /admin to the role-protected Admin dashboard", async () => {
