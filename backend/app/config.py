@@ -13,6 +13,13 @@ class ConfigError(RuntimeError):
     pass
 
 
+def database_url_from_environment() -> tuple[str, bool]:
+    raw_url = os.environ.get("TRIFAIR_DB_URL")
+    if raw_url is None:
+        return "sqlite:///./trifair.db", False
+    return raw_url, True
+
+
 def _secret(name: str) -> str:
     value = os.environ.get(name, "")
     if len(value) < 16:
@@ -71,13 +78,14 @@ class Settings:
 
 @lru_cache
 def get_settings() -> Settings:
+    database_url, _ = database_url_from_environment()
     return Settings(
         qr_secret=_secret("TRIFAIR_QR_SECRET"),
         jwt_secret=_secret("TRIFAIR_JWT_SECRET"),
         payment_secret=_secret("TRIFAIR_PAYMENT_SECRET"),
         gemini_api_key=os.environ.get("GEMINI_API_KEY") or None,
         gemini_model=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
-        db_url=os.environ.get("TRIFAIR_DB_URL", "sqlite:///./trifair.db"),
+        db_url=database_url,
         require_postgres=os.environ.get("TRIFAIR_REQUIRE_POSTGRES", "false").lower() == "true",
         data_dir=Path(os.environ.get("TRIFAIR_DATA_DIR", "../data")),
         platform_fee_pct=float(os.environ.get("TRIFAIR_PLATFORM_FEE_PCT", "5")),

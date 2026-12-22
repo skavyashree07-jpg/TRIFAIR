@@ -5,7 +5,7 @@ import logging
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-from .config import get_settings
+from .config import database_url_from_environment, get_settings
 
 
 class Base(DeclarativeBase):
@@ -13,6 +13,7 @@ class Base(DeclarativeBase):
 
 
 def normalize_database_url(database_url: str) -> str:
+    database_url = database_url.strip()
     if database_url.startswith("postgres://"):
         return "postgresql+psycopg://" + database_url.removeprefix("postgres://")
     if database_url.startswith("postgresql://"):
@@ -20,6 +21,24 @@ def normalize_database_url(database_url: str) -> str:
     if database_url.startswith("postgresql+psycopg2://"):
         return "postgresql+psycopg://" + database_url.removeprefix("postgresql+psycopg2://")
     return database_url
+
+
+def database_url_scheme(database_url: str | None) -> str:
+    if database_url is None:
+        return "missing"
+    value = database_url.strip()
+    scheme, separator, _ = value.partition(":")
+    if not separator or not scheme:
+        return "unknown"
+    return scheme.lower()
+
+
+def log_database_url_diagnostic(database_url: str, present: bool) -> None:
+    logger.info(
+        "TRIFAIR_DB_URL present=%s scheme=%s",
+        present,
+        database_url_scheme(database_url if present else None),
+    )
 
 
 def validate_database_url(database_url: str, require_postgres: bool) -> str:
@@ -42,10 +61,12 @@ def create_app_engine(database_url: str, require_postgres: bool = False):
     )
 
 
-_settings = get_settings()
-database_url = validate_database_url(_settings.db_url, _settings.require_postgres)
-engine = create_app_engine(database_url, _settings.require_postgres)
 logger = logging.getLogger(__name__)
+_settings = get_settings()
+database_url, database_url_present = database_url_from_environment()
+log_database_url_diagnostic(database_url, database_url_present)
+database_url = validate_database_url(database_url, _settings.require_postgres)
+engine = create_app_engine(database_url, _settings.require_postgres)
 
 
 def log_database_diagnostic(stage: str) -> None:
