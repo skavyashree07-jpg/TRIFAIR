@@ -805,6 +805,73 @@ def test_independent_artisan_grant_controls_ngo_product_access_and_public_visibi
     }
 
 
+def test_verify_uses_exact_active_ngo_relationship_for_linked_consented_artisan(client):
+    from app.db import SessionLocal
+    from app.models import Artisan, Product
+
+    artisan_id, artisan_headers, admin = create_independent_artisan(
+        client, "qr_linked_artisan"
+    )
+    ngo = login(client, "ngo_one")
+    grant = client.post(
+        "/api/artisan/ngo-relationships",
+        headers=artisan_headers,
+        json={"ngo_id": "ngo_s1", "decision": "grant"},
+    )
+    assert grant.status_code == 200, grant.text
+
+    product = client.post(
+        "/api/ngo/products",
+        headers=ngo,
+        json={
+            "artisan_id": artisan_id,
+            "craft_id": "craft_warli",
+            "title": "Mysore Silk",
+            "materials": 100,
+            "hours": 1,
+            "rate": 100,
+            "ngo_cost": 10,
+            "shipping": 10,
+        },
+    )
+    assert product.status_code == 201, product.text
+
+    consent = client.post(
+        "/api/artisan/consent",
+        headers=artisan_headers,
+        json={"decision": "accept"},
+    )
+    assert consent.status_code == 200
+    approved = client.post(
+        f"/api/admin/approve/{product.json()['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert approved.status_code == 200, approved.text
+
+    with SessionLocal() as db:
+        profile = db.get(Artisan, artisan_id)
+        profile.display_name = "Lakshmi Devi"
+        record = db.get(Product, product.json()["id"])
+        record.owner_ngo_id = None
+        db.commit()
+
+    verification = client.get(f"/api/verify/{product.json()['qr_token']}").json()
+    assert verification["state"] == "VERIFIED"
+    assert verification["artisan"] == "Lakshmi Devi"
+    assert verification["ngo"] == "Sample Craft Cooperative One"
+
+    ambiguous_grant = client.post(
+        "/api/artisan/ngo-relationships",
+        headers=artisan_headers,
+        json={"ngo_id": "ngo_s2", "decision": "grant"},
+    )
+    assert ambiguous_grant.status_code == 200, ambiguous_grant.text
+    ambiguous = client.get(f"/api/verify/{product.json()['qr_token']}").json()
+    assert ambiguous["state"] == "PENDING"
+    assert ambiguous["artisan"] is None
+
+
 def test_admin_product_artisan_correction_requires_verified_submission_and_active_grant(client):
     from app.db import SessionLocal
     from app.models import Artisan, Product

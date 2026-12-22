@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
@@ -22,6 +24,25 @@ elif database_url.startswith("postgresql+psycopg2://"):
 
 _kwargs = {"connect_args": {"check_same_thread": False}} if database_url.startswith("sqlite") else {}
 engine = create_engine(database_url, **_kwargs)
+logger = logging.getLogger(__name__)
+
+
+def log_database_diagnostic(stage: str) -> None:
+    from . import models  # noqa: F401  (register all application tables)
+
+    expected = set(Base.metadata.tables)
+    present = set(inspect(engine).get_table_names())
+    missing = sorted(expected - present)
+    logger.info(
+        "TRIFAIR database diagnostic stage=%s dialect=%s database=%s "
+        "expected_tables=%d present_tables=%d missing_tables=%s",
+        stage,
+        engine.dialect.name,
+        engine.url.database or "unknown",
+        len(expected),
+        len(expected & present),
+        ",".join(missing) or "none",
+    )
 
 if engine.dialect.name == "sqlite":
 

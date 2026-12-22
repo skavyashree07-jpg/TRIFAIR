@@ -11,7 +11,7 @@ from sqlalchemy import select
 from vault.router import router as vault_router
 
 from .config import get_settings
-from .db import SessionLocal, init_db
+from .db import SessionLocal, init_db, log_database_diagnostic
 from .models import Craft, User
 from .security import hash_password
 from .routers import (
@@ -67,7 +67,9 @@ def seed_demo_database_if_empty() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    log_database_diagnostic("before_init")
     init_db()
+    log_database_diagnostic("after_init")
     seed_demo_database_if_empty()
     reset_demo_account_passwords_if_enabled()
     yield

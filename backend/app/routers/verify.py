@@ -10,7 +10,7 @@ from ..audit import now_iso
 from ..config import get_settings
 from ..db import get_db
 from ..deps import limiter_dependency, new_id
-from ..models import NGO, Artisan, Product, Report, ScanLog
+from ..models import NGO, Artisan, ArtisanNGORelationship, Product, Report, ScanLog
 from ..pricing import calculate_price
 from ..ratelimit import SlidingWindowLimiter
 from ..relationships import ngo_can_manage_artisan
@@ -97,6 +97,27 @@ def submit_report(body: ReportIn, db: Session = Depends(get_db)):
 
 def _empty(state: str, message: str) -> dict:
     return {"state": state, "artisan": None, "village": None, "ngo": None, "verified_on": None, "labels": [], "message": message}
+
+
+def _resolve_product_ngo(db: Session, product: Product, artisan: Artisan) -> NGO | None:
+    if product.owner_ngo_id:
+        return db.get(NGO, product.owner_ngo_id)
+    if artisan.ngo_id:
+        return db.get(NGO, artisan.ngo_id)
+
+    relationship_ngo_ids = list(
+        db.scalars(
+            select(ArtisanNGORelationship.ngo_id)
+            .where(
+                ArtisanNGORelationship.artisan_id == artisan.id,
+                ArtisanNGORelationship.status == "ACTIVE",
+            )
+            .order_by(ArtisanNGORelationship.ngo_id)
+        )
+    )
+    if len(relationship_ngo_ids) != 1:
+        return None
+    return db.get(NGO, relationship_ngo_ids[0])
 
 
 def _demo_story_payload(product: Product, artisan: Artisan) -> dict | None:
@@ -212,8 +233,7 @@ def verify(token: str, db: Session = Depends(get_db)):
     db.commit()
 
     artisan = db.get(Artisan, product.artisan_id)
-    owner_ngo_id = product.owner_ngo_id or (artisan.ngo_id if artisan else None)
-    ngo = db.get(NGO, owner_ngo_id) if owner_ngo_id else None
+    ngo = _resolve_product_ngo(db, product, artisan) if artisan else None
     has_management_access = bool(
         artisan and ngo and ngo_can_manage_artisan(db, ngo.id, artisan)
     )
