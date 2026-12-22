@@ -82,9 +82,13 @@ export function ProductPage() {
   const [artisan, setArtisan] = useState<Artisan | null>(null);
   const [craft, setCraft] = useState<Craft | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [hours, setHours] = useState(1);
   const [rate, setRate] = useState(100);
   const [addedToCart, setAddedToCart] = useState(false);
+  const isSample = product
+    ? (product.sample ?? product.labels?.includes("sample") ?? false)
+    : false;
 
   useEffect(() => {
     let active = true;
@@ -96,6 +100,7 @@ export function ProductPage() {
           return;
         }
         setProduct(prod);
+        setLoadError(false);
         recordProductView(prod.id);
         setHours(prod.hours);
         setRate(prod.rate);
@@ -113,7 +118,10 @@ export function ProductPage() {
       })
       .catch((err) => {
         console.error("Failed to load product details:", err);
-        if (active) setLoading(false);
+        if (active) {
+          setLoadError(true);
+          setLoading(false);
+        }
       });
 
     return () => {
@@ -128,6 +136,25 @@ export function ProductPage() {
         <div className="h-6 w-32 bg-muted rounded" />
         <div className="h-64 bg-muted/50 rounded-2xl uneven-corners" />
         <div className="h-48 bg-muted/40 rounded-2xl uneven-corners" />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div
+        role="alert"
+        className="village-wall-card uneven-corners text-center p-12 space-y-4 max-w-xl mx-auto"
+      >
+        <h1 className="font-heading text-3xl text-foreground">{t("pages.error.title")}</h1>
+        <p className="text-muted-foreground">{t("shop.loadError")}</p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="tap inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground uneven-corners-sm"
+        >
+          {t("shop.tryAgain")}
+        </button>
       </div>
     );
   }
@@ -199,6 +226,11 @@ export function ProductPage() {
                 </span>
               )}
               <StatusBadge status={product.status} />
+              {isSample && (
+                <span className="rounded-md border border-border bg-secondary/80 px-2 py-0.5 text-xs font-semibold text-secondary-foreground">
+                  {t("shop.sampleBadge")}
+                </span>
+              )}
             </div>
 
             <h1 className="font-heading text-3xl sm:text-4xl text-foreground">{product.title}</h1>

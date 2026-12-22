@@ -380,7 +380,6 @@ def test_postgresql_admin_ngo_and_product_decisions_enforce_consent(postgres_cli
         id=new_id("ngo"),
         name=f"Postgres Review NGO {suffix}",
         region="Test region",
-        consent_status="pending",
         status="PENDING",
         sample=False,
     )

@@ -11,7 +11,16 @@ from .. import audit, qr
 from ..config import get_settings
 from ..db import get_db
 from ..deps import new_id, require_ngo
-from ..models import Artisan, Craft, ListingSubmission, Order, PayoutLedger, Product, User
+from ..models import (
+    Artisan,
+    Craft,
+    ListingSubmission,
+    NGO,
+    Order,
+    PayoutLedger,
+    Product,
+    User,
+)
 from ..pricing import PricingError, calculate_price, check_listing, platform_fee_for, to_decimal
 from ..product_creation import (
     ProductDetailsIn,
@@ -30,6 +39,8 @@ from ..serializers import artisan_out, order_out_staff, payout_out, product_out
 router = APIRouter(prefix="/api/ngo", tags=["ngo"])
 
 _REF = re.compile(r"^[A-Za-z0-9/_-]{4,40}$")
+
+
 class ArtisanIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

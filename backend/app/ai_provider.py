@@ -15,6 +15,8 @@ from .config import get_settings
 
 T = TypeVar("T", bound=BaseModel)
 GEMINI_TIMEOUT_SECONDS = 90
+GEMINI_MAX_ATTEMPTS = 2
+GEMINI_RETRY_BACKOFF_SECONDS = 0.25
 logger = logging.getLogger(__name__)
 GEMINI_MAX_OUTPUT_TOKENS = 1200
 GEMINI_SCHEMA_FIELDS = frozenset(
@@ -169,53 +171,64 @@ async def generate_structured(
         image_bytes, mime_type = image
         contents.append(types.Part.from_bytes(data=image_bytes, mime_type=mime_type))
 
-    try:
-        async with create_client(settings.gemini_api_key).aio as client:
-            response = await asyncio.wait_for(
-                client.models.generate_content(
-                    model=settings.gemini_model,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        response_schema=gemini_response_schema(response_model),
-                        max_output_tokens=GEMINI_MAX_OUTPUT_TOKENS,
-                        thinking_config=types.ThinkingConfig(
-                            thinking_level=types.ThinkingLevel.LOW,
+    for attempt in range(GEMINI_MAX_ATTEMPTS):
+        try:
+            async with create_client(settings.gemini_api_key).aio as client:
+                response = await asyncio.wait_for(
+                    client.models.generate_content(
+                        model=settings.gemini_model,
+                        contents=contents,
+                        config=types.GenerateContentConfig(
+                            response_mime_type="application/json",
+                            response_schema=gemini_response_schema(response_model),
+                            max_output_tokens=GEMINI_MAX_OUTPUT_TOKENS,
+                            thinking_config=types.ThinkingConfig(
+                                thinking_level=types.ThinkingLevel.LOW,
+                            ),
                         ),
                     ),
-                ),
-                timeout=GEMINI_TIMEOUT_SECONDS,
-            )
-    except asyncio.TimeoutError as exc:
-        raise GeminiTimedOut from exc
-    except errors.APIError as exc:
-        code, status = _safe_api_error_details(exc)
-        if code in (408, 504) or status == "DEADLINE_EXCEEDED":
+                    timeout=GEMINI_TIMEOUT_SECONDS,
+                )
+            break
+        except asyncio.TimeoutError as exc:
             raise GeminiTimedOut from exc
-        if code == 429 or status == "RESOURCE_EXHAUSTED":
-            raise GeminiQuotaExceeded from exc
-        if code in (401, 403, 404) or status in (
-            "UNAUTHENTICATED",
-            "PERMISSION_DENIED",
-            "NOT_FOUND",
-        ):
-            raise GeminiCredentialsInvalid from exc
-        if code == 400 or status == "INVALID_ARGUMENT":
-            raise GeminiRequestRejected from exc
-        if (code is not None and 500 <= code <= 599) or status in (
-            "INTERNAL",
-            "UNAVAILABLE",
-        ):
+        except errors.APIError as exc:
+            code, status = _safe_api_error_details(exc)
+            if code in (408, 504) or status == "DEADLINE_EXCEEDED":
+                if attempt + 1 < GEMINI_MAX_ATTEMPTS:
+                    await asyncio.sleep(GEMINI_RETRY_BACKOFF_SECONDS * (attempt + 1))
+                    continue
+                raise GeminiTimedOut from exc
+            if code == 429 or status == "RESOURCE_EXHAUSTED":
+                raise GeminiQuotaExceeded from exc
+            if code in (401, 403, 404) or status in (
+                "UNAUTHENTICATED",
+                "PERMISSION_DENIED",
+                "NOT_FOUND",
+            ):
+                raise GeminiCredentialsInvalid from exc
+            if code == 400 or status == "INVALID_ARGUMENT":
+                raise GeminiRequestRejected from exc
+            transient = (
+                code is not None and 500 <= code <= 599
+            ) or status in ("INTERNAL", "UNAVAILABLE")
+            if transient and attempt + 1 < GEMINI_MAX_ATTEMPTS:
+                await asyncio.sleep(GEMINI_RETRY_BACKOFF_SECONDS * (attempt + 1))
+                continue
+            if transient:
+                raise GeminiUnavailable from exc
+            if code is not None and 400 <= code <= 499:
+                raise GeminiRequestRejected from exc
+            raise GeminiProviderError from exc
+        except httpx.TimeoutException as exc:
+            logger.warning("Gemini transport timed out: type=%s", type(exc).__name__)
+            raise GeminiTimedOut from exc
+        except httpx.TransportError as exc:
+            logger.warning("Gemini transport failed: type=%s", type(exc).__name__)
+            if attempt + 1 < GEMINI_MAX_ATTEMPTS:
+                await asyncio.sleep(GEMINI_RETRY_BACKOFF_SECONDS * (attempt + 1))
+                continue
             raise GeminiUnavailable from exc
-        if code is not None and 400 <= code <= 499:
-            raise GeminiRequestRejected from exc
-        raise GeminiProviderError from exc
-    except httpx.TimeoutException as exc:
-        logger.warning("Gemini transport timed out: type=%s", type(exc).__name__)
-        raise GeminiTimedOut from exc
-    except httpx.TransportError as exc:
-        logger.warning("Gemini transport failed: type=%s", type(exc).__name__)
-        raise GeminiUnavailable from exc
 
     text = response.text
     if not isinstance(text, str) or not text.strip():

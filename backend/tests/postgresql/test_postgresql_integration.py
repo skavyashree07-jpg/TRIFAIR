@@ -58,6 +58,60 @@ def test_fresh_demo_seeding_and_repeated_startup(postgres_app, postgres_engine):
         ) == 9
 
 
+def test_repeated_startup_preserves_created_records(postgres_app, postgres_engine):
+    from decimal import Decimal
+
+    from app.db import SessionLocal, init_db
+    from app.models import Artisan, Craft, NGO, Product
+
+    with SessionLocal() as db:
+        craft = db.scalar(select(Craft).limit(1))
+        assert craft is not None
+        db.add_all([
+            NGO(
+                id="ngo_persistence_test",
+                name="Persistence Test NGO",
+                region="Test",
+                status="ACTIVE",
+                sample=False,
+            ),
+            Artisan(
+                id="art_persistence_test",
+                ngo_id="ngo_persistence_test",
+                display_name="Persistence Test Artisan",
+                village="Test",
+                craft_id=craft.id,
+                consent_status="consented",
+                status="ACTIVE",
+                sample=False,
+            ),
+            Product(
+                id="prod_persistence_test",
+                artisan_id="art_persistence_test",
+                owner_ngo_id="ngo_persistence_test",
+                craft_id=craft.id,
+                title="Persistence Test Product",
+                materials=Decimal("1"),
+                hours=Decimal("1"),
+                rate=Decimal("1"),
+                ngo_cost=Decimal("1"),
+                shipping=Decimal("1"),
+                platform_fee=Decimal("1"),
+                qr_token="qr_persistence_test",
+                status="VERIFIED",
+                sample=False,
+            ),
+        ])
+        db.commit()
+
+    init_db()
+
+    with SessionLocal() as db:
+        assert db.get(NGO, "ngo_persistence_test") is not None
+        assert db.get(Artisan, "art_persistence_test") is not None
+        assert db.get(Product, "prod_persistence_test") is not None
+
+
 def test_foreign_key_constraints(postgres_engine):
     from app.db import SessionLocal
     from app.models import Artisan

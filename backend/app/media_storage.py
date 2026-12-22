@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import BinaryIO
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from .config import get_settings
@@ -30,13 +31,25 @@ class S3MediaStore:
                 "Persistent product media storage is not configured. Contact the site administrator."
             )
         self.bucket = settings.media_s3_bucket
-        self.client = boto3.client(
-            "s3",
-            endpoint_url=settings.media_s3_endpoint_url,
-            region_name=settings.media_s3_region,
-            aws_access_key_id=settings.media_s3_access_key_id,
-            aws_secret_access_key=settings.media_s3_secret_access_key,
-        )
+        try:
+            self.client = boto3.client(
+                "s3",
+                endpoint_url=settings.media_s3_endpoint_url,
+                region_name=settings.media_s3_region,
+                aws_access_key_id=settings.media_s3_access_key_id,
+                aws_secret_access_key=settings.media_s3_secret_access_key,
+                config=Config(
+                    signature_version="s3v4",
+                    s3={"addressing_style": "path"},
+                    connect_timeout=5,
+                    read_timeout=30,
+                    retries={"max_attempts": 2, "mode": "standard"},
+                ),
+            )
+        except (BotoCoreError, ClientError, TypeError, ValueError) as error:
+            raise MediaStorageError(
+                "Persistent media storage could not be initialized."
+            ) from error
 
     def put(self, key: str, body: BinaryIO, content_type: str, size: int) -> None:
         try:

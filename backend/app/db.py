@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 
-from sqlalchemy import create_engine, event, inspect
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from .config import get_settings
@@ -12,18 +12,39 @@ class Base(DeclarativeBase):
     pass
 
 
+def normalize_database_url(database_url: str) -> str:
+    if database_url.startswith("postgres://"):
+        return "postgresql+psycopg://" + database_url.removeprefix("postgres://")
+    if database_url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + database_url.removeprefix("postgresql://")
+    if database_url.startswith("postgresql+psycopg2://"):
+        return "postgresql+psycopg://" + database_url.removeprefix("postgresql+psycopg2://")
+    return database_url
+
+
+def validate_database_url(database_url: str, require_postgres: bool) -> str:
+    normalized = normalize_database_url(database_url)
+    if require_postgres and not normalized.startswith(("postgresql+", "postgresql://")):
+        raise RuntimeError("TRIFAIR_REQUIRE_POSTGRES is enabled but the database URL is not PostgreSQL")
+    return normalized
+
+
+def create_app_engine(database_url: str, require_postgres: bool = False):
+    normalized = validate_database_url(database_url, require_postgres)
+    if normalized.startswith("sqlite"):
+        return create_engine(normalized, connect_args={"check_same_thread": False})
+    return create_engine(
+        normalized,
+        pool_pre_ping=True,
+        pool_recycle=180,
+        pool_timeout=5,
+        connect_args={"connect_timeout": 5},
+    )
+
+
 _settings = get_settings()
-database_url = _settings.db_url
-
-if database_url.startswith("postgres://"):
-    database_url = "postgresql+psycopg://" + database_url.removeprefix("postgres://")
-elif database_url.startswith("postgresql://"):
-    database_url = "postgresql+psycopg://" + database_url.removeprefix("postgresql://")
-elif database_url.startswith("postgresql+psycopg2://"):
-    database_url = "postgresql+psycopg://" + database_url.removeprefix("postgresql+psycopg2://")
-
-_kwargs = {"connect_args": {"check_same_thread": False}} if database_url.startswith("sqlite") else {}
-engine = create_engine(database_url, **_kwargs)
+database_url = validate_database_url(_settings.db_url, _settings.require_postgres)
+engine = create_app_engine(database_url, _settings.require_postgres)
 logger = logging.getLogger(__name__)
 
 
@@ -60,6 +81,12 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def database_is_reachable() -> bool:
+    with SessionLocal() as db:
+        db.execute(text("SELECT 1"))
+    return True
 
 
 def _make_sqlite_artisan_ngo_optional(target_engine) -> None:
@@ -365,7 +392,6 @@ def _backfill_foundation_records() -> None:
 
         targets = (
             (("artisan", a.id, a.consent_status, "artisan_profile", "public") for a in db.scalars(select(Artisan))),
-            (("ngo", n.id, n.consent_status, "ngo_operations", "public") for n in db.scalars(select(NGO))),
         )
         for rows in targets:
             for target_type, target_id, status, purpose, visibility in rows:

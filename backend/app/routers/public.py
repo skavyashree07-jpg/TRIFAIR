@@ -62,9 +62,7 @@ def get_product(product_id: str, db: Session = Depends(get_db)):
 @router.get("/impact")
 def public_impact(db: Session = Depends(get_db)):
     """Public aggregate impact only; no personal, buyer, or exact-location data."""
-    current_consent_ids = consent.current_consent_target_ids(db, ("artisan", "ngo"))
-    current_artisans = current_consent_ids.get("artisan", set())
-    current_ngos = current_consent_ids.get("ngo", set())
+    current_artisans = consent.current_consent_target_ids(db, ("artisan",)).get("artisan", set())
     supported = db.scalar(
         select(func.count(Artisan.id))
         .join(NGO, Artisan.ngo_id == NGO.id)
@@ -73,8 +71,6 @@ def public_impact(db: Session = Depends(get_db)):
             Artisan.consent_status == "consented",
             Artisan.id.in_(current_artisans),
             NGO.status == "ACTIVE",
-            NGO.consent_status == "consented",
-            NGO.id.in_(current_ngos),
         )
     ) or 0
     paid = db.scalar(
@@ -88,8 +84,6 @@ def public_impact(db: Session = Depends(get_db)):
             Artisan.consent_status == "consented",
             Artisan.id.in_(current_artisans),
             NGO.status == "ACTIVE",
-            NGO.consent_status == "consented",
-            NGO.id.in_(current_ngos),
         )
     )
     return {

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -348,3 +349,111 @@ def test_media_rejects_mismatched_content_and_returns_clear_storage_error(client
     )
     assert unavailable.status_code == 503
     assert "storage is not configured" in unavailable.json()["detail"].lower()
+
+
+def test_webm_upload_and_authorized_retrieval(client, monkeypatch):
+    from app.routers import media
+
+    store = MemoryMediaStore()
+    monkeypatch.setattr(media, "get_media_store", lambda: store)
+    _, product, ngo = create_pending_ngo_product(client)
+    webm_bytes = b"\x1aE\xdf\xa3webm-data"
+    uploaded = client.post(
+        f"/api/products/{product['id']}/media",
+        headers=ngo,
+        data={"alt_text": "WebM demonstration", "position": "0"},
+        files={"file": ("process.webm", webm_bytes, "video/webm")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    assert client.get(f"/api/media/{uploaded.json()['id']}").status_code == 404
+    retrieved = client.get(
+        f"/api/media/{uploaded.json()['id']}",
+        headers=ngo,
+    )
+    assert retrieved.status_code == 200
+    assert retrieved.content == webm_bytes
+
+
+def test_media_rejects_oversized_file_before_storage(client, monkeypatch):
+    from app.routers import media
+
+    monkeypatch.setattr(
+        media,
+        "get_settings",
+        lambda: SimpleNamespace(media_max_image_bytes=1, media_max_video_bytes=1),
+    )
+    response = client.post(
+        "/api/products/prod_s1/media",
+        headers=login(client, "admin"),
+        data={"alt_text": "Oversized image", "position": "0"},
+        files={"file": ("image.png", png_bytes(), "image/png")},
+    )
+    assert response.status_code == 413
+    assert "exceeds" in response.json()["detail"].lower()
+
+
+def test_s3_media_store_uses_configured_persistent_storage(monkeypatch):
+    from app import media_storage
+
+    client_call = {}
+    put_call = {}
+    get_call = {}
+
+    class FakeS3Client:
+        def put_object(self, **kwargs):
+            put_call.update(kwargs)
+
+        def get_object(self, **kwargs):
+            get_call.update(kwargs)
+            return {"Body": io.BytesIO(b"persistent media")}
+
+    def fake_client(service, **kwargs):
+        client_call["service"] = service
+        client_call.update(kwargs)
+        return FakeS3Client()
+
+    monkeypatch.setattr(
+        media_storage,
+        "get_settings",
+        lambda: SimpleNamespace(
+            media_s3_endpoint_url="https://account.r2.cloudflarestorage.com",
+            media_s3_bucket="trifair-media",
+            media_s3_access_key_id="test-access-key",
+            media_s3_secret_access_key="test-secret-key",
+            media_s3_region="auto",
+        ),
+    )
+    monkeypatch.setattr(media_storage.boto3, "client", fake_client)
+
+    store = media_storage.S3MediaStore()
+    store.put(
+        "products/prod_test/med_test.mp4",
+        io.BytesIO(b"video"),
+        "video/mp4",
+        5,
+    )
+    restarted_store = media_storage.S3MediaStore()
+    stored = restarted_store.get("products/prod_test/med_test.mp4", "bytes=0-4")
+
+    assert client_call == {
+        "service": "s3",
+        "endpoint_url": "https://account.r2.cloudflarestorage.com",
+        "region_name": "auto",
+        "aws_access_key_id": "test-access-key",
+        "aws_secret_access_key": "test-secret-key",
+        "config": client_call["config"],
+    }
+    assert client_call["config"].signature_version == "s3v4"
+    assert client_call["config"].s3["addressing_style"] == "path"
+    assert client_call["config"].connect_timeout == 5
+    assert client_call["config"].read_timeout == 30
+    assert put_call["Bucket"] == "trifair-media"
+    assert put_call["Key"] == "products/prod_test/med_test.mp4"
+    assert put_call["ContentLength"] == 5
+    assert put_call["ContentType"] == "video/mp4"
+    assert get_call == {
+        "Bucket": "trifair-media",
+        "Key": "products/prod_test/med_test.mp4",
+        "Range": "bytes=0-4",
+    }
+    assert stored["Body"].read() == b"persistent media"

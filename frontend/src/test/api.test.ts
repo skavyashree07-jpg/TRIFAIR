@@ -26,12 +26,63 @@ import {
   updateArtisanConsent,
   createAdminStudioArtisan,
   createAdminStudioProduct,
+  protectedApiFetch,
+  uploadProductMedia,
 } from "@/api";
 import { clearAuthSession, createAuthSession } from "@/lib/auth-session";
 import en from "@/locales/en.json";
 import hi from "@/locales/hi.json";
 
 describe("api", () => {
+  it("reports unavailable backend requests without exposing transport details", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("private transport detail")));
+    await expect(protectedApiFetch("/api/test")).rejects.toThrow(
+      "The backend is temporarily unavailable. Please retry.",
+    );
+  });
+
+  it("reports backend timeout requests with a clear retry message", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(
+        (_url: RequestInfo | URL, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError")),
+            );
+          }),
+      ),
+    );
+    const request = protectedApiFetch("/api/test");
+    const rejection = expect(request).rejects.toThrow(
+      "The backend request timed out. Please retry.",
+    );
+    await vi.advanceTimersByTimeAsync(30_000);
+    await rejection;
+    vi.useRealTimers();
+  });
+
+  it("rejects unsupported media types and oversized files before upload", async () => {
+    await expect(
+      uploadProductMedia(
+        "product-1",
+        new File(["image"], "image.svg", { type: "image/svg+xml" }),
+        "Detail",
+        0,
+      ),
+    ).rejects.toThrow("Use PNG, JPEG, or WebP images");
+
+    await expect(
+      uploadProductMedia(
+        "product-1",
+        { type: "image/png", size: 11 * 1024 * 1024 } as File,
+        "Detail",
+        0,
+      ),
+    ).rejects.toThrow("exceeds the 10 MiB upload limit");
+  });
+
   it("hides the pending-consent artisan and their products", async () => {
     expect((await getArtisans()).map((a) => a.id)).not.toContain("art-8");
     expect(await getArtisan("art-8")).toBeNull();

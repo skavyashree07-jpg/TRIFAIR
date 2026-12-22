@@ -36,6 +36,7 @@ export function ProductCard({ product, craft, artisan }: ProductCardProps) {
   const wageShare = price.total > 0 ? Math.round((price.components.labour / price.total) * 100) : 0;
   const normalizedCraftId = product.craft_id.replace(/_/g, "-");
   const demoPhotograph = REAL_PRODUCT_IMAGES[normalizedCraftId];
+  const isSample = product.sample ?? product.labels?.includes("sample") ?? false;
 
   return (
     <article className="village-wall-card uneven-corners flex flex-col justify-between overflow-hidden transition-all hover:-translate-y-0.5 hover:shadow-md">
@@ -97,6 +98,11 @@ export function ProductCard({ product, craft, artisan }: ProductCardProps) {
           )}
 
           <h3 className="font-heading text-xl text-foreground line-clamp-1">{product.title}</h3>
+          {isSample && (
+            <span className="inline-flex rounded-md border border-border bg-secondary/80 px-2 py-0.5 text-[11px] font-semibold text-secondary-foreground">
+              {t("shop.sampleBadge")}
+            </span>
+          )}
           {artisan && (
             <Link
               to="/artisans/$id"

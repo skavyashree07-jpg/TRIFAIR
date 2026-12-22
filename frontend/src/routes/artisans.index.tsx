@@ -29,6 +29,7 @@ export function ArtisansIndexPage() {
   const [artisans, setArtisans] = useState<Artisan[]>([]);
   const [crafts, setCrafts] = useState<Craft[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -37,12 +38,16 @@ export function ArtisansIndexPage() {
         if (active) {
           setArtisans(artData);
           setCrafts(craftData);
+          setLoadError(false);
           setLoading(false);
         }
       })
       .catch((err) => {
         console.error("Failed to load artisans:", err);
-        if (active) setLoading(false);
+        if (active) {
+          setLoadError(true);
+          setLoading(false);
+        }
       });
     return () => {
       active = false;
@@ -77,6 +82,24 @@ export function ArtisansIndexPage() {
             <div key={i} className="h-64 bg-muted/60 rounded-2xl uneven-corners" />
           ))}
         </div>
+      ) : loadError ? (
+        <div
+          role="alert"
+          className="village-wall-card uneven-corners text-center p-12 space-y-4"
+        >
+          <p className="text-lg text-muted-foreground">{t("shop.loadError")}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="tap inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground uneven-corners-sm"
+          >
+            {t("shop.tryAgain")}
+          </button>
+        </div>
+      ) : artisans.length === 0 ? (
+        <div className="village-wall-card uneven-corners text-center p-12">
+          <p className="text-lg text-muted-foreground">{t("artisans.empty")}</p>
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {artisans.map((artisan) => (
@@ -103,10 +126,11 @@ export function ArtisansIndexPage() {
                     </p>
                   </div>
 
-                  {/* "Sample" label as requested */}
-                  <span className="px-2.5 py-1 text-xs rounded-md bg-secondary/80 text-secondary-foreground font-semibold border border-border">
-                    {t("artisans.sampleBadge")}
-                  </span>
+                  {artisan.sample !== false && (
+                    <span className="px-2.5 py-1 text-xs rounded-md bg-secondary/80 text-secondary-foreground font-semibold border border-border">
+                      {t("artisans.sampleBadge")}
+                    </span>
+                  )}
                 </div>
 
                 <blockquote className="text-sm text-foreground/80 italic leading-relaxed line-clamp-3">

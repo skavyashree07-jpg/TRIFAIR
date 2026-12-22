@@ -4,14 +4,15 @@ import os
 import secrets
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from vault.router import router as vault_router
 
 from .config import get_settings
-from .db import SessionLocal, init_db, log_database_diagnostic
+from .db import SessionLocal, database_is_reachable, init_db, log_database_diagnostic
 from .models import Craft, User
 from .security import hash_password
 from .routers import (
@@ -93,4 +94,12 @@ for r in (public.router, price.router, verify.router, auth.router, orders.router
 
 @app.get("/api/health", tags=["meta"])
 def health():
-    return {"ok": True, "notice": "Sample data and demo only. No real payments. Independent student project."}
+    try:
+        database_is_reachable()
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="Database is temporarily unavailable.") from None
+    return {
+        "ok": True,
+        "database": "reachable",
+        "notice": "Sample data and demo only. No real payments. Independent student project.",
+    }

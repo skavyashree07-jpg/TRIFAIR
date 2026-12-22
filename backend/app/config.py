@@ -31,6 +31,7 @@ class Settings:
     gemini_api_key: str | None
     gemini_model: str
     db_url: str
+    require_postgres: bool
     data_dir: Path
     platform_fee_pct: float
     verify_rate_limit_per_min: int
@@ -77,6 +78,7 @@ def get_settings() -> Settings:
         gemini_api_key=os.environ.get("GEMINI_API_KEY") or None,
         gemini_model=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
         db_url=os.environ.get("TRIFAIR_DB_URL", "sqlite:///./trifair.db"),
+        require_postgres=os.environ.get("TRIFAIR_REQUIRE_POSTGRES", "false").lower() == "true",
         data_dir=Path(os.environ.get("TRIFAIR_DATA_DIR", "../data")),
         platform_fee_pct=float(os.environ.get("TRIFAIR_PLATFORM_FEE_PCT", "5")),
         verify_rate_limit_per_min=int(os.environ.get("TRIFAIR_VERIFY_RATE_LIMIT", "30")),

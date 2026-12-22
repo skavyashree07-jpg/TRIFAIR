@@ -33,6 +33,7 @@ export function ArtisanDetailPage() {
   const [craft, setCraft] = useState<Craft | null>(null);
   const [artisanProducts, setArtisanProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -44,6 +45,7 @@ export function ArtisanDetailPage() {
           return;
         }
         setArtisan(art);
+        setLoadError(false);
 
         const [crf, prods] = await Promise.all([getCraft(art.craft_id), getProducts()]);
 
@@ -55,7 +57,10 @@ export function ArtisanDetailPage() {
       })
       .catch((err) => {
         console.error("Failed to load artisan profile:", err);
-        if (active) setLoading(false);
+        if (active) {
+          setLoadError(true);
+          setLoading(false);
+        }
       });
 
     return () => {
@@ -69,6 +74,25 @@ export function ArtisanDetailPage() {
         <ServerWakeNotice />
         <div className="h-6 w-36 bg-muted rounded" />
         <div className="h-64 bg-muted/60 rounded-2xl uneven-corners" />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div
+        role="alert"
+        className="village-wall-card uneven-corners text-center p-12 space-y-4 max-w-xl mx-auto"
+      >
+        <h1 className="font-heading text-3xl text-foreground">{t("pages.error.title")}</h1>
+        <p className="text-muted-foreground">{t("shop.loadError")}</p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="tap inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground uneven-corners-sm"
+        >
+          {t("shop.tryAgain")}
+        </button>
       </div>
     );
   }
@@ -141,10 +165,11 @@ export function ArtisanDetailPage() {
             </div>
           </div>
 
-          {/* "Sample" label as requested */}
-          <span className="px-3 py-1 text-xs rounded-md bg-secondary text-secondary-foreground font-semibold border border-border">
-            {t("artisans.sampleBadge")}
-          </span>
+          {artisan.sample !== false && (
+            <span className="px-3 py-1 text-xs rounded-md bg-secondary text-secondary-foreground font-semibold border border-border">
+              {t("artisans.sampleBadge")}
+            </span>
+          )}
         </div>
 
         {/* Endorsement and Community Story */}

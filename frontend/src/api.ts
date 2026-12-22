@@ -75,6 +75,40 @@ export const USE_REAL_API = import.meta.env["VITE_USE_REAL_API"]
 // Empty by default: same-origin production deployments and the Vite dev proxy.
 // Set VITE_API_BASE_URL when the API is hosted on a separate origin.
 const API_BASE = (import.meta.env["VITE_API_BASE_URL"] ?? "").replace(/\/$/, "");
+const API_TIMEOUT_MS = 30_000;
+const AI_TIMEOUT_MS = 95_000;
+
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  timeoutMs = API_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const externalSignal = init.signal;
+  let timedOut = false;
+  const abortFromExternalSignal = () => controller.abort();
+  externalSignal?.addEventListener("abort", abortFromExternalSignal, { once: true });
+  if (externalSignal?.aborted) controller.abort();
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (externalSignal?.aborted) throw error;
+    if (timedOut) {
+      throw new Error("The backend request timed out. Please retry.");
+    }
+    if (error instanceof TypeError) {
+      throw new Error("The backend is temporarily unavailable. Please retry.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", abortFromExternalSignal);
+  }
+}
 export interface OperationsSession {
   access_token: string;
   token_type: "bearer";
@@ -331,7 +365,7 @@ export function getOperationsSession(): OperationsSession | null {
 async function operationsRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const session = getOperationsSession();
   if (!session) throw new Error("Sign in through your TRIFAIR portal to continue.");
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await fetchWithTimeout(`${API_BASE}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -711,7 +745,7 @@ export async function submitCounterfeitReport(body: {
   if (!USE_REAL_API) {
     throw new Error("Report submission is unavailable until the connected API is enabled.");
   }
-  const response = await fetch(`${API_BASE}/api/reports`, {
+  const response = await fetchWithTimeout(`${API_BASE}/api/reports`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -725,7 +759,7 @@ export async function submitCounterfeitReport(body: {
 }
 
 async function get<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, init);
+  const res = await fetchWithTimeout(`${API_BASE}${path}`, init);
   if (!res.ok) {
     const body = await res.json().catch(() => null);
     const message = typeof body?.detail === "string" ? body.detail : `${res.status}`;
@@ -734,7 +768,7 @@ async function get<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 async function getOrNull<T>(path: string): Promise<T | null> {
-  const res = await fetch(`${API_BASE}${path}`);
+  const res = await fetchWithTimeout(`${API_BASE}${path}`);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`GET ${path} failed: ${res.status}`);
   return (await res.json()) as T;
@@ -777,7 +811,7 @@ export class ForbiddenApiError extends AuthApiError {
 }
 
 export async function login(input: LoginInput): Promise<LoginResponse> {
-  const res = await fetch(`${API_BASE}/api/auth/login`, {
+  const res = await fetchWithTimeout(`${API_BASE}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -824,7 +858,7 @@ export async function changeOwnPassword(input: ChangePasswordInput): Promise<{ c
 export async function registerArtisanAccount(
   input: ArtisanRegistrationInput,
 ): Promise<ArtisanRegistrationResponse> {
-  const res = await fetch(`${API_BASE}/api/auth/artisan/register`, {
+  const res = await fetchWithTimeout(`${API_BASE}/api/auth/artisan/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -849,12 +883,16 @@ export async function registerArtisanAccount(
   return response;
 }
 
-export async function protectedApiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function protectedApiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = API_TIMEOUT_MS,
+): Promise<T> {
   const session = getAuthSession();
   const headers = new Headers(init.headers);
   if (session) headers.set("Authorization", `Bearer ${session.accessToken}`);
 
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  const res = await fetchWithTimeout(`${API_BASE}${path}`, { ...init, headers }, timeoutMs);
   let body: unknown = null;
   try {
     body = await res.json();
@@ -1181,6 +1219,17 @@ export async function uploadProductMedia(
   position: number,
   onProgress?: (percentage: number) => void,
 ): Promise<ProductMediaItem> {
+  const imageTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
+  const videoTypes = new Set(["video/mp4", "video/webm"]);
+  if (!imageTypes.has(file.type) && !videoTypes.has(file.type)) {
+    throw new Error("Use PNG, JPEG, or WebP images, or MP4/WebM video.");
+  }
+  const limit = imageTypes.has(file.type) ? 10 * 1024 * 1024 : 100 * 1024 * 1024;
+  if (file.size > limit) {
+    throw new Error(
+      `This ${imageTypes.has(file.type) ? "image" : "video"} exceeds the ${limit / (1024 * 1024)} MiB upload limit.`,
+    );
+  }
   const session = getAuthSession();
   if (!session) throw new Error("Sign in through your TRIFAIR portal to continue.");
   const form = new FormData();
@@ -1218,6 +1267,10 @@ export async function uploadProductMedia(
       resolve(body as ProductMediaItem);
     });
     request.addEventListener("error", () => reject(new Error("Media upload failed to connect.")));
+    request.addEventListener("timeout", () =>
+      reject(new Error("Media upload timed out. Please retry.")),
+    );
+    request.timeout = 120_000;
     request.send(form);
   });
 }
@@ -1230,7 +1283,7 @@ export async function getProductMediaBlob(url: string): Promise<Blob> {
   if (mediaUrl.origin !== apiOrigin) {
     throw new Error("The media URL does not belong to the configured TRIFAIR API.");
   }
-  const response = await fetch(mediaUrl, {
+  const response = await fetchWithTimeout(mediaUrl, {
     headers: { Authorization: `Bearer ${session.accessToken}` },
   });
   if (response.status === 401) {
@@ -1385,7 +1438,7 @@ export async function getVaultLicences(): Promise<VaultLicence[]> {
 }
 
 export async function requestVaultLicence(input: VaultLicenceRequest): Promise<VaultLicence> {
-  const res = await fetch(`${API_BASE}/api/vault/licences`, {
+  const res = await fetchWithTimeout(`${API_BASE}/api/vault/licences`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -1433,7 +1486,7 @@ export async function calculateFairPrice(
   input: PriceInput,
   signal?: AbortSignal,
 ): Promise<PriceResult> {
-  const res = await fetch(`${API_BASE}/api/price/calc`, {
+  const res = await fetchWithTimeout(`${API_BASE}/api/price/calc`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -1481,24 +1534,29 @@ export async function recognizeCraftImage(
     })
 > {
   if (typeof input === "string") {
-    return protectedApiFetch<AiCraftRecognitionResponse>("/api/ai/craft-recognition", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ image_data: input }),
-    });
+    return protectedApiFetch<AiCraftRecognitionResponse>(
+      "/api/ai/craft-recognition",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image_data: input }),
+      },
+      AI_TIMEOUT_MS,
+    );
   }
 
   const session = getOperationsSession();
   if (!session) throw new Error("Please sign in to continue.");
   const form = new FormData();
   form.append("file", input);
-  const response = await fetch(
+  const response = await fetchWithTimeout(
     `${API_BASE}/api/ai/craft/upload?description=${encodeURIComponent(description)}`,
     {
       method: "POST",
       headers: { Authorization: `Bearer ${session.access_token}` },
       body: form,
     },
+    AI_TIMEOUT_MS,
   );
   const body = await response.json().catch(() => null);
   if (!response.ok) {
@@ -1521,36 +1579,48 @@ export async function generateAiListingDraft(input: {
   techniques: string;
   product_notes: string;
 }): Promise<AiListingDraftResponse> {
-  return protectedApiFetch<AiListingDraftResponse>("/api/ai/listing-draft", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
+  return protectedApiFetch<AiListingDraftResponse>(
+    "/api/ai/listing-draft",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+    AI_TIMEOUT_MS,
+  );
 }
 
 export async function generateAiNgoSummary(): Promise<AiNgoSummaryResponse> {
-  return protectedApiFetch<AiNgoSummaryResponse>("/api/ai/ngo-summary", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({}),
-  });
+  return protectedApiFetch<AiNgoSummaryResponse>(
+    "/api/ai/ngo-summary",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    },
+    AI_TIMEOUT_MS,
+  );
 }
 
 export async function explainFairPriceWithAi(
   input: PriceInput | { product_id: string },
   signal?: AbortSignal,
 ): Promise<AiFairPriceExplanationResponse> {
-  return protectedApiFetch<AiFairPriceExplanationResponse>("/api/ai/fair-price-explanation", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-    ...(signal ? { signal } : {}),
-  });
+  return protectedApiFetch<AiFairPriceExplanationResponse>(
+    "/api/ai/fair-price-explanation",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+      ...(signal ? { signal } : {}),
+    },
+    AI_TIMEOUT_MS,
+  );
 }
 
 const ok = (s: string) => s === "consented";
 const crafts = () => (craftsData as Craft[]).filter((c) => ok(c.consent_status));
-const ngos = () => (ngosData as Ngo[]).filter((n) => ok(n.consent_status));
+const ngos = () => ngosData as Ngo[];
 const artisans = () => {
   const n = new Set(ngos().map((x) => x.id));
   return (artisansData as Artisan[]).filter(
@@ -1606,7 +1676,7 @@ export async function createPublicOrder(
   quantity: number,
   buyerLabel?: string,
 ): Promise<PublicOrderResult> {
-  const res = await fetch(`${API_BASE}/api/orders`, {
+  const res = await fetchWithTimeout(`${API_BASE}/api/orders`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

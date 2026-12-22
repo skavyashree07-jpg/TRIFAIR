@@ -889,7 +889,6 @@ def create_admin_ngo(
         id=new_id("ngo"),
         name=body.name,
         region=body.region,
-        consent_status="pending",
         status="PENDING",
         sample=False,
     )
@@ -901,14 +900,13 @@ def create_admin_ngo(
         "ngo_created",
         "ngo",
         ngo.id,
-        {"status": "PENDING", "consent_status": "pending"},
+        {"status": "PENDING"},
     )
     db.commit()
     return {
         "id": ngo.id,
         "name": ngo.name,
         "region": ngo.region,
-        "consent_status": ngo.consent_status,
         "status": ngo.status,
     }
 
@@ -1331,8 +1329,8 @@ def approve(target_id: str, body: ApproveIn, admin: User = Depends(require_admin
             raise HTTPException(422, "Artisan consent is not recorded as consented")
         if ngo is not None and not ngo_can_manage_artisan(db, ngo.id, artisan):
             raise HTTPException(422, "Artisan has not granted this NGO product-management access")
-        if ngo is None or ngo.status != "ACTIVE" or ngo.consent_status != "consented":
-            raise HTTPException(422, "The NGO is not active and consented")
+        if ngo is None or ngo.status != "ACTIVE":
+            raise HTTPException(422, "The NGO is not active")
         if craft is None or craft.consent_status != "consented":
             raise HTTPException(422, "Craft consent is not recorded as consented")
         unconsented_media = db.scalar(

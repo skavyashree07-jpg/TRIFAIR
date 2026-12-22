@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, vi } from "vitest";
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import React from "react";
 import i18n, { setLanguage } from "@/i18n";
@@ -9,7 +9,11 @@ import { ProductCard } from "@/components/shop/ProductCard";
 import { QrPassportPanel } from "@/components/shop/QrPassportPanel";
 import { VerificationStamp } from "@/components/verify/VerificationStamp";
 import { VerificationView } from "@/components/verify/VerificationView";
-import { CraftSymbolChips } from "@/routes/shop.$id";
+import { CraftSymbolChips, ProductPage, Route as ProductRoute } from "@/routes/shop.$id";
+import {
+  ArtisanDetailPage,
+  Route as ArtisanRoute,
+} from "@/routes/artisans.$id";
 
 vi.mock("qrcode", () => ({
   default: {
@@ -121,10 +125,25 @@ describe("ProductCard Component (/shop)", () => {
     expect(screen.getByText(product!.title)).toBeInTheDocument();
     expect(screen.getByText(craft!.name)).toBeInTheDocument();
     expect(screen.getByText("Verified origin")).toBeInTheDocument();
+    expect(screen.getByText("Sample record")).toBeInTheDocument();
 
     // Link to product page
     const link = screen.getByRole("link", { name: /view craft details/i });
     expect(link).toHaveAttribute("href", "/shop/p-101");
+  });
+
+  it("does not label a real product as sample", async () => {
+    const product = await getProduct("p-101");
+    render(
+      <ProductCard
+        product={{
+          ...product!,
+          sample: false,
+          labels: product!.labels.filter((label) => label !== "sample"),
+        }}
+      />,
+    );
+    expect(screen.queryByText("Sample record")).not.toBeInTheDocument();
   });
 
   it("shows product price and artisan wage share on each card", async () => {
@@ -134,6 +153,30 @@ describe("ProductCard Component (/shop)", () => {
     expect(container.textContent).toContain("₹");
     expect(screen.getByText("Artisan wages")).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Artisan wages" })).toBeInTheDocument();
+  });
+
+  describe("Public product page reliability", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("shows a retryable backend error instead of a not-found page", async () => {
+      vi.spyOn(api, "getProduct").mockRejectedValue(new Error("Backend unavailable"));
+      vi.spyOn(ProductRoute, "useParams").mockReturnValue({ id: "p-101" });
+      render(<ProductPage />);
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "We couldn't load the shop right now",
+      );
+    });
+
+    it("shows a retryable artisan backend error instead of a not-found page", async () => {
+      vi.spyOn(api, "getArtisan").mockRejectedValue(new Error("Backend unavailable"));
+      vi.spyOn(ArtisanRoute, "useParams").mockReturnValue({ id: "art-1" });
+      render(<ArtisanDetailPage />);
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "We couldn't load the shop right now",
+      );
+    });
   });
 
   it("renders a persisted product image when present", async () => {

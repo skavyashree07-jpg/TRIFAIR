@@ -24,15 +24,11 @@ def public_crafts():
 
 
 def public_artisans(db):
-    current_consent_ids = current_consent_target_ids(db, ("artisan", "ngo"))
-    current_artisans = current_consent_ids.get("artisan", set())
-    current_ngos = current_consent_ids.get("ngo", set())
+    current_artisans = current_consent_target_ids(db, ("artisan",)).get("artisan", set())
     ngo_managed = exists(
         select(1).where(
             NGO.id == Artisan.ngo_id,
             NGO.status == "ACTIVE",
-            NGO.consent_status == CONSENTED,
-            NGO.id.in_(current_ngos),
         )
     )
     authorized = exists(
@@ -43,8 +39,6 @@ def public_artisans(db):
             ArtisanNGORelationship.artisan_id == Artisan.id,
             ArtisanNGORelationship.status == "ACTIVE",
             NGO.status == "ACTIVE",
-            NGO.consent_status == CONSENTED,
-            NGO.id.in_(current_ngos),
         )
     )
     return (
@@ -62,10 +56,8 @@ def public_artisans(db):
 
 
 def public_products(db):
-    """Shop listing: verified, with consented artisan, craft and NGO, all active."""
-    current_consent_ids = current_consent_target_ids(db, ("artisan", "ngo"))
-    current_artisans = current_consent_ids.get("artisan", set())
-    current_ngos = current_consent_ids.get("ngo", set())
+    """Shop listing: verified, with consented artisan and craft, and an active NGO."""
+    current_artisans = current_consent_target_ids(db, ("artisan",)).get("artisan", set())
     authorized = exists(
         select(1).where(
             ArtisanNGORelationship.artisan_id == Artisan.id,
@@ -85,8 +77,6 @@ def public_products(db):
             Artisan.status == "ACTIVE",
             Artisan.archived_at.is_(None),
             NGO.status == "ACTIVE",
-            NGO.consent_status == CONSENTED,
-            NGO.id.in_(current_ngos),
             Craft.consent_status == CONSENTED,
             Product.archived_at.is_(None),
             Product.status != "REVOKED",
@@ -196,25 +186,14 @@ def product_consent_is_current(db, product, artisan=None, ngo=None) -> bool:
     artisan = artisan or db.get(Artisan, product.artisan_id)
     if artisan is None:
         return False
-    ngo_id = product.owner_ngo_id or artisan.ngo_id
-    ngo = ngo or (db.get(NGO, ngo_id) if ngo_id else None)
-    return bool(
-        ngo
-        and target_consent_is_current(db, "artisan", artisan.id)
-        and target_consent_is_current(db, "ngo", ngo.id)
-    )
+    return target_consent_is_current(db, "artisan", artisan.id)
 
 
 def product_consent_blocks_private_media(db, product, artisan=None, ngo=None) -> bool:
     artisan = artisan or db.get(Artisan, product.artisan_id)
     if artisan is None:
         return True
-    ngo_id = product.owner_ngo_id or artisan.ngo_id
-    ngo = ngo or (db.get(NGO, ngo_id) if ngo_id else None)
-    targets = [("artisan", artisan.id)]
-    if ngo is not None:
-        targets.append(("ngo", ngo.id))
-    for target_type, target_id in targets:
+    for target_type, target_id in [("artisan", artisan.id)]:
         record = latest_consent(db, target_type, target_id)
         if record is None:
             if consent_history_exists(db, target_type, target_id):

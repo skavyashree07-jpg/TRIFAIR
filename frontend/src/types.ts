@@ -80,6 +80,7 @@ export interface Artisan {
   photo_consent_status?: ConsentStatus;
   consent_status: ConsentStatus;
   endorsed_by: string | null;
+  sample?: boolean;
 }
 
 export interface ArtisanProfile extends Artisan {
@@ -188,6 +189,7 @@ export interface Product {
   labels: string[];
   verified_by: string | null;
   verified_on: string | null;
+  sample?: boolean;
 }
 
 export interface ProductMediaItem {
@@ -209,7 +211,6 @@ export interface Ngo {
   name: string;
   region: string;
   verified: boolean;
-  consent_status: ConsentStatus;
 }
 
 export interface PriceInput {

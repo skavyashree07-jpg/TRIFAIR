@@ -42,7 +42,15 @@ def png_data_uri():
     return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
-def install_fake_gemini(monkeypatch, payload=None, *, text=None, error=None, delay=0):
+def install_fake_gemini(
+    monkeypatch,
+    payload=None,
+    *,
+    text=None,
+    error=None,
+    error_sequence=None,
+    delay=0,
+):
     from app import ai_provider
 
     class FakeModels:
@@ -53,6 +61,11 @@ def install_fake_gemini(monkeypatch, payload=None, *, text=None, error=None, del
             self.calls.append(kwargs)
             if delay:
                 await asyncio.sleep(delay)
+            if error_sequence is not None:
+                next_error = error_sequence.pop(0)
+                if next_error is not None:
+                    raise next_error
+                return SimpleNamespace(text=text if text is not None else json.dumps(payload))
             if error is not None:
                 raise error
             return SimpleNamespace(text=text if text is not None else json.dumps(payload))
@@ -430,6 +443,56 @@ def test_gemini_sdk_uses_the_shared_90_second_timeout(monkeypatch):
 
     assert ai_provider.GEMINI_TIMEOUT_SECONDS == 90
     assert client_options["http_options"].kwargs["timeout"] == 90_000
+
+
+def test_gemini_retries_only_transient_provider_errors(monkeypatch):
+    from google.genai.errors import APIError
+    from app import ai_provider
+    from app.routers.ai import FairPriceExplanation
+
+    unavailable = APIError(503, {"status": "UNAVAILABLE", "message": "temporary"})
+    fake = install_fake_gemini(
+        monkeypatch,
+        {"explanation": "Recovered response."},
+        error_sequence=[unavailable, None],
+    )
+    monkeypatch.setattr(ai_provider, "GEMINI_RETRY_BACKOFF_SECONDS", 0)
+
+    result = asyncio.run(
+        ai_provider.generate_structured(
+            "Generate the requested response.",
+            FairPriceExplanation,
+        )
+    )
+
+    assert result.explanation == "Recovered response."
+    assert len(fake.models.calls) == 2
+
+    deadline = APIError(504, {"status": "DEADLINE_EXCEEDED", "message": "deadline"})
+    fake = install_fake_gemini(
+        monkeypatch,
+        {"explanation": "Recovered after deadline."},
+        error_sequence=[deadline, None],
+    )
+    result = asyncio.run(
+        ai_provider.generate_structured(
+            "Generate the requested response.",
+            FairPriceExplanation,
+        )
+    )
+    assert result.explanation == "Recovered after deadline."
+    assert len(fake.models.calls) == 2
+
+    quota = APIError(429, {"status": "RESOURCE_EXHAUSTED", "message": "quota"})
+    fake = install_fake_gemini(monkeypatch, error=quota)
+    with pytest.raises(ai_provider.GeminiQuotaExceeded):
+        asyncio.run(
+            ai_provider.generate_structured(
+                "Generate the requested response.",
+                FairPriceExplanation,
+            )
+        )
+    assert len(fake.models.calls) == 1
 
 
 def test_gemini_async_timeout_returns_504(client, monkeypatch):

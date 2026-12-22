@@ -24,7 +24,6 @@ def _consented_subjects(db: Session, product: Product) -> tuple[Artisan, NGO] | 
         and artisan.archived_at is None
         and artisan.consent_status == "consented"
         and ngo.status == "ACTIVE"
-        and ngo.consent_status == "consented"
         and ngo_can_manage_artisan(db, ngo.id, artisan)
         and consent.product_consent_is_current(db, product, artisan, ngo)
     ):
@@ -43,7 +42,6 @@ def _snapshot(product: Product, artisan: Artisan | None, ngo: NGO | None) -> dic
         "village": artisan.village if artisan else None,
         "ngo": ngo.name if ngo else None,
         "ngo_status": ngo.status if ngo else None,
-        "ngo_consent": ngo.consent_status if ngo else None,
         "verified_on": product.verified_on,
         "materials": float(product.materials),
         "hours_worked": float(product.hours),
@@ -59,7 +57,8 @@ def record_provenance_version(db: Session, product: Product, created_by: str, so
         ).order_by(ProductProvenanceVersion.version.desc()).limit(1)
     )
     artisan = db.get(Artisan, product.artisan_id)
-    ngo = db.get(NGO, artisan.ngo_id) if artisan else None
+    ngo_id = product.owner_ngo_id or (artisan.ngo_id if artisan else None)
+    ngo = db.get(NGO, ngo_id) if ngo_id else None
     new_status = status or product.status
     if latest and latest.status == new_status:
         return latest

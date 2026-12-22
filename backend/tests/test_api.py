@@ -227,6 +227,7 @@ def test_consent_expiry_validation_and_latest_version_authority(client):
 
         add_consent_version(db, "artisan", artisan.id, "withdrawn")
         assert not consent.target_consent_is_current(db, "artisan", artisan.id)
+
         add_consent_version(db, "artisan", artisan.id, "declined")
         assert not consent.target_consent_is_current(db, "artisan", artisan.id)
         add_consent_version(
@@ -239,7 +240,20 @@ def test_consent_expiry_validation_and_latest_version_authority(client):
         assert not consent.target_consent_is_current(db, "artisan", artisan.id)
 
 
-def test_expired_artisan_and_ngo_consent_block_public_access_and_restore_explicitly(
+def test_health_returns_503_when_database_is_unavailable(client, monkeypatch):
+    from sqlalchemy.exc import SQLAlchemyError
+    from app import main
+
+    def unavailable():
+        raise SQLAlchemyError("database unavailable")
+
+    monkeypatch.setattr(main, "database_is_reachable", unavailable)
+    response = client.get("/api/health")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Database is temporarily unavailable."
+
+
+def test_expired_artisan_consent_blocks_public_access_and_restores_explicitly(
     client, monkeypatch
 ):
     import io
@@ -321,29 +335,6 @@ def test_expired_artisan_and_ngo_consent_block_public_access_and_restore_explici
     assert client.get(f"/api/passport/{product['id']}").status_code == 200
     assert client.get(f"/api/passport/{product['id']}/versions").status_code == 200
     assert client.get(f"/api/verify/{product['qr_token']}").json()["state"] == "VERIFIED"
-
-    with SessionLocal() as db:
-        ngo = db.get(NGO, ngo_id)
-        assert ngo is not None
-        add_consent_version(
-            db, "ngo", ngo.id, "consented", effective_until="2000-01-01"
-        )
-
-    assert client.get(f"/api/artisans/{artisan_id}").status_code == 404
-    assert client.get(f"/api/products/{product['id']}").status_code == 404
-    assert client.get(f"/api/media/{media_id}").status_code == 404
-    assert client.get(f"/api/media/{media_id}", headers=admin).status_code == 404
-    assert client.get(f"/api/media/{media_id}", headers=artisan_headers).status_code == 404
-    assert client.post("/api/orders", json={"product_id": product["id"]}).status_code == 404
-    assert client.get(f"/api/passport/{product['id']}").status_code == 404
-    assert client.get(f"/api/verify/{product['qr_token']}").json()["state"] == "PENDING"
-    with SessionLocal() as db:
-        ngo = db.get(NGO, ngo_id)
-        assert ngo is not None
-        add_consent_version(
-            db, "ngo", ngo.id, "consented", effective_until="2099-12-31"
-        )
-
 
 def test_declined_consent_is_audited_and_blocks_product_approval(client):
     ngo = login(client, "ngo_one")
@@ -1523,6 +1514,148 @@ def test_admin_provisions_ngo_login_and_forces_temporary_password_change(client)
     ).status_code == 409
 
 
+def test_active_ngo_without_consent_allows_product_approval_and_inactive_ngo_rejected(
+    client,
+):
+    admin = login(client, "admin")
+    temporary_password = "NGO-Temporary-Password-2026"
+    new_password = "NGO-Changed-Password-2026"
+
+    profile = client.post(
+        "/api/admin/ngos",
+        headers=admin,
+        json={"name": "Consent Approval NGO", "region": "Test Region"},
+    )
+    assert profile.status_code == 201, profile.text
+    ngo_id = profile.json()["id"]
+    assert client.post(
+        f"/api/admin/approve/{ngo_id}",
+        headers=admin,
+        json={"type": "ngo"},
+    ).status_code == 200
+
+    provisioned = client.post(
+        f"/api/admin/ngos/{ngo_id}/account",
+        headers=admin,
+        json={
+            "username": "consent_approval_ngo",
+            "temporary_password": temporary_password,
+        },
+    )
+    assert provisioned.status_code == 201, provisioned.text
+    temporary_login = client.post(
+        "/api/auth/login",
+        json={"username": "consent_approval_ngo", "password": temporary_password},
+    )
+    assert temporary_login.status_code == 200, temporary_login.text
+    temporary_headers = {
+        "Authorization": f"Bearer {temporary_login.json()['access_token']}"
+    }
+    changed = client.post(
+        "/api/auth/change-password",
+        headers=temporary_headers,
+        json={
+            "current_password": temporary_password,
+            "new_password": new_password,
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    changed_login = client.post(
+        "/api/auth/login",
+        json={"username": "consent_approval_ngo", "password": new_password},
+    )
+    assert changed_login.status_code == 200, changed_login.text
+    ngo_headers = {
+        "Authorization": f"Bearer {changed_login.json()['access_token']}"
+    }
+
+    artisan = client.post(
+        "/api/ngo/artisans",
+        headers=ngo_headers,
+        json={
+            "display_name": "Lakshmi Devi",
+            "village": "Sample Village",
+            "craft_id": "craft_warli",
+        },
+    )
+    assert artisan.status_code == 201, artisan.text
+    _, artisan_headers = connect_artisan_account(client, artisan.json()["id"])
+
+    product = client.post(
+        "/api/ngo/products",
+        headers=ngo_headers,
+        json={
+            "artisan_id": artisan.json()["id"],
+            "craft_id": "craft_warli",
+            "title": "Mysore Silk",
+            "materials": 100,
+            "hours": 1,
+            "rate": 100,
+            "ngo_cost": 10,
+            "shipping": 10,
+        },
+    )
+    assert product.status_code == 201, product.text
+
+    missing_artisan_consent = client.post(
+        f"/api/admin/approve/{product.json()['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert missing_artisan_consent.status_code == 422
+    assert missing_artisan_consent.json()["detail"] == (
+        "Artisan consent is not recorded as consented"
+    )
+
+    consented = client.post(
+        "/api/artisan/consent",
+        headers=artisan_headers,
+        json={"decision": "accept"},
+    )
+    assert consented.status_code == 200, consented.text
+
+    from app.db import SessionLocal
+    from app.models import ConsentVersion, NGO
+
+    with SessionLocal() as db:
+        ngo_record = db.get(NGO, ngo_id)
+        assert ngo_record is not None and ngo_record.status == "ACTIVE"
+        assert db.scalar(
+            select(ConsentVersion.id).where(
+                ConsentVersion.target_type == "ngo",
+                ConsentVersion.target_id == ngo_id,
+            )
+        ) is None
+        ngo_record.status = "PENDING"
+        db.commit()
+
+    inactive = client.post(
+        f"/api/admin/approve/{product.json()['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert inactive.status_code == 422
+    assert inactive.json()["detail"] == "The NGO is not active"
+
+    with SessionLocal() as db:
+        ngo_record = db.get(NGO, ngo_id)
+        assert ngo_record is not None
+        ngo_record.status = "ACTIVE"
+        db.commit()
+
+    approved = client.post(
+        f"/api/admin/approve/{product.json()['id']}",
+        headers=admin,
+        json={"type": "product", "checklist": CHECK},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "VERIFIED"
+    assert client.get(f"/api/products/{product.json()['id']}").status_code == 200
+    verification = client.get(f"/api/verify/{product.json()['qr_token']}")
+    assert verification.status_code == 200
+    assert verification.json()["state"] == "VERIFIED"
+    assert verification.json()["artisan"] == "Lakshmi Devi"
+
 @pytest.mark.parametrize("status", ["PENDING", "REVOKED"])
 def test_non_active_ngo_profiles_cannot_login_or_use_protected_routes(client, status):
     from app.db import SessionLocal
@@ -1538,7 +1671,6 @@ def test_non_active_ngo_profiles_cannot_login_or_use_protected_routes(client, st
                 name=f"Login Gate {status}",
                 region="Test Region",
                 status=status,
-                consent_status="pending",
                 sample=False,
             )
         )
@@ -1637,7 +1769,6 @@ def test_admin_rejects_pending_product_and_ngo_with_audit_entries(client):
             id=ngo_id,
             name="Admin review test NGO",
             region="Test region",
-            consent_status="pending",
             status="PENDING",
             sample=False,
         ))

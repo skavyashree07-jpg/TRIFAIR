@@ -183,7 +183,7 @@ def _demo_story_payload(product: Product, artisan: Artisan) -> dict | None:
 
 
 def _demo_story_consent_is_current(db, artisan: Artisan, ngo: NGO | None) -> bool:
-    if ngo is None or not consent.target_consent_is_current(db, "ngo", ngo.id):
+    if ngo is None or ngo.status != "ACTIVE":
         return False
     artisan_record = consent.latest_consent(db, "artisan", artisan.id)
     if artisan_record is None:
@@ -242,7 +242,6 @@ def verify(token: str, db: Session = Depends(get_db)):
         and ngo
         and has_management_access
         and artisan.consent_status == "consented"
-        and ngo.consent_status == "consented"
         and consent.product_consent_is_current(db, product, artisan, ngo)
     )
 

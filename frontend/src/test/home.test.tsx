@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, vi } from "vitest";
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import i18n, { setLanguage } from "@/i18n";
 import { priceCalc } from "@/api";
@@ -7,6 +7,8 @@ import { WarliHero } from "@/components/art/WarliHero";
 import { TriangleMotifBand } from "@/components/art/TriangleMotifBand";
 import { FeatureCards } from "@/components/home/FeatureCards";
 import { CraftsStrip } from "@/components/home/CraftsStrip";
+import { ArtisansIndexPage } from "@/routes/artisans.index";
+import * as api from "@/api";
 
 // Mock TanStack Router Link for isolated unit testing
 vi.mock("@tanstack/react-router", async () => {
@@ -33,6 +35,57 @@ vi.mock("@tanstack/react-router", async () => {
 describe("PriceBar Component", () => {
   beforeEach(() => {
     setLanguage("en");
+  });
+
+  describe("Artisan list reliability", () => {
+    beforeEach(() => {
+      setLanguage("en");
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("does not label a real artisan profile as sample", async () => {
+      vi.spyOn(api, "getArtisans").mockResolvedValue([
+        {
+          id: "art-real",
+          ngo_id: null,
+          display_name: "Real Artisan",
+          village: "Real Village",
+          craft_id: "craft-warli",
+          story: "",
+          consent_status: "consented",
+          endorsed_by: null,
+          sample: false,
+        },
+      ]);
+      vi.spyOn(api, "getCrafts").mockResolvedValue([]);
+
+      render(<ArtisansIndexPage />);
+      expect(await screen.findByText("Real Artisan")).toBeInTheDocument();
+      expect(screen.queryByText("Sample profile")).not.toBeInTheDocument();
+    });
+
+    it("shows a retryable backend error instead of an empty artisan list", async () => {
+      vi.spyOn(api, "getArtisans").mockRejectedValue(new Error("Backend unavailable"));
+      vi.spyOn(api, "getCrafts").mockResolvedValue([]);
+
+      render(<ArtisansIndexPage />);
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "We couldn't load the shop right now",
+      );
+    });
+
+    it("shows an explicit empty state when no public artisans are available", async () => {
+      vi.spyOn(api, "getArtisans").mockResolvedValue([]);
+      vi.spyOn(api, "getCrafts").mockResolvedValue([]);
+
+      render(<ArtisansIndexPage />);
+      expect(
+        await screen.findByText("No public artisan profiles are available yet."),
+      ).toBeInTheDocument();
+    });
   });
 
   const samplePrice = priceCalc({

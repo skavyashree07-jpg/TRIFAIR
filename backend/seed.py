@@ -149,18 +149,6 @@ def seed(db, demo_password: str) -> dict:
             visibility="public", effective_from=audit.now_iso(),
             created_by="system", source="seed",
         ))
-    for ngo in db.scalars(select(NGO)):
-        if db.scalar(select(ConsentVersion.id).where(
-            ConsentVersion.target_type == "ngo",
-            ConsentVersion.target_id == ngo.id,
-        ).limit(1)):
-            continue
-        db.add(ConsentVersion(
-            id=f"cv_ngo_{ngo.id}", target_type="ngo", target_id=ngo.id,
-            version=1, status=ngo.consent_status, purpose="ngo_operations",
-            visibility="public", effective_from=audit.now_iso(),
-            created_by="system", source="seed",
-        ))
     shares: dict[str, Decimal] = {}
     order_records = load("orders.json")
     retired_order_ids = {

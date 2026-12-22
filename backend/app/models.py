@@ -60,7 +60,6 @@ class NGO(Base):
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     name: Mapped[str] = mapped_column(String(160))
     region: Mapped[str] = mapped_column(String(120))
-    consent_status: Mapped[str] = mapped_column(String(20), default="pending")
     status: Mapped[str] = mapped_column(String(20), default="PENDING")  # PENDING|ACTIVE|SUSPENDED|REVOKED
     verified_on: Mapped[str | None] = mapped_column(String(10), nullable=True)
     sample: Mapped[bool] = mapped_column(Boolean, default=True)
